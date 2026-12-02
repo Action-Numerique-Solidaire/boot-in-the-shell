@@ -112,16 +112,24 @@ SSH : ssh root@192.168.1.42   (mot de passe par défaut : admin, à changer avec
 bits login:
 ```
 
+En mode passerelle, l'adresse affichée est celle du Wi-Fi, et l'adresse du
+réseau PXE est ajoutée :
+
+```text
+Boot in the Shell - interface web : http://192.168.1.42/   (réseau du Wi-Fi)
+                                    http://192.168.42.1/   (réseau PXE, enp1s0)
+
+SSH : ssh root@192.168.1.42   (mot de passe par défaut : admin, à changer avec passwd)
+```
+
 - **Changer le mot de passe** de root dès maintenant : se connecter (`root` /
   `admin`), puis `passwd`. Tant qu'il vaut `admin`, n'importe quel poste du
   réseau peut prendre la main sur le serveur.
 - Le serveur PXE répond déjà, avec un menu sans image.
 - Une **adresse fixe** est souhaitable : réserver l'adresse du serveur dans la
   box (réservation DHCP).
-- Passerelle : la console affiche aussi
-  `Réseau PXE : 192.168.42.1 sur enp1s0 …`. L'interface web répond depuis le
-  réseau du Wi-Fi (adresse ci-dessus) et depuis le switch,
-  `http://192.168.42.1/`. Si elle affiche en rouge « un autre serveur DHCP
+- Passerelle : l'interface web répond depuis le réseau du Wi-Fi et depuis le
+  switch, aux deux adresses affichées. Si elle affiche en rouge « un autre serveur DHCP
   répond sur le réseau PXE », la carte Ethernet est branchée sur la box ou sur
   le routeur Wi-Fi au lieu du switch : la rebrancher, puis « Appliquer au
   PXE ». Changer de réseau Wi-Fi plus tard : voir le

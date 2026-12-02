@@ -27,7 +27,8 @@ require_root
 ETAT=/var/lib/bits/passerelle
 REFUS=/run/bits/dhcp-refuse
 NM_CONF=/etc/NetworkManager/conf.d/90-bits-passerelle.conf
-ISSUE=/run/issue.d/bits-passerelle.issue
+ISSUE=/run/issue.d/bits.issue
+ISSUE_ANCIEN=/run/issue.d/bits-passerelle.issue
 SONDE="$(dirname "$0")/sonde-dhcp.py"
 
 nm_recharger() {
@@ -48,7 +49,34 @@ retirer() {
     echo "Passerelle retirée${interface:+ de $interface}."
   fi
   if [[ -f "$NM_CONF" ]]; then rm -f "$NM_CONF"; nm_recharger; fi
-  rm -f "$ISSUE" "$REFUS"
+  rm -f "$ISSUE" "$ISSUE_ANCIEN" "$REFUS"
+}
+
+# Message de la console, au-dessus de l'invite de connexion. agetty remplace
+# \4 par l'adresse de la PREMIÈRE carte active : en passerelle, celle du
+# réseau PXE et non celle du Wi-Fi. On nomme donc la carte (\4{wlan0}).
+# Écrit ici, dans les deux modes, et non livré en fichier fixe : agetty
+# affiche tous les fichiers de /etc, /run et /usr/lib/issue.d, sans que l'un
+# en remplace un autre.
+ecrire_console() {  # ecrire_console [<interface amont> <adresse PXE> <interface PXE>]
+  local adresse='\4' ssh_mdp=""
+  [[ -n "${1:-}" ]] && adresse="\\4{$1}"
+  # Mot de passe root « admin » : posé par la clé d'installation (late.sh).
+  [[ -e /etc/ssh/sshd_config.d/bits.conf ]] && \
+    ssh_mdp="   (mot de passe par défaut : admin, à changer avec passwd)"
+  install -d -m 0755 "$(dirname "$ISSUE")"
+  rm -f "$ISSUE_ANCIEN"
+  {
+    if [[ -e /usr/share/bits-web/bits-web.py ]]; then
+      if [[ $# -eq 3 ]]; then
+        printf 'Boot in the Shell - interface web : http://%s/   (réseau du Wi-Fi)\n' "$adresse"
+        printf '                                    http://%s/   (réseau PXE, %s)\n\n' "$2" "$3"
+      else
+        printf 'Boot in the Shell - interface web : http://%s/\n\n' "$adresse"
+      fi
+    fi
+    printf 'SSH : ssh root@%s%s\n\n' "$adresse" "$ssh_mdp"
+  } > "$ISSUE"
 }
 
 if [[ "${1:-}" == --retirer ]]; then
@@ -60,6 +88,7 @@ fi
 source_config
 if [[ "$PXE_MODE" != passerelle ]]; then
   retirer
+  ecrire_console
   exit 0
 fi
 # Au démarrage, la carte du réseau PXE peut apparaître après ce service :
@@ -155,9 +184,12 @@ else
 fi
 
 # --- 5. console -----------------------------------------------------------------------------
-cat > "$ISSUE" <<EOF
-Réseau PXE : $PXE_IP sur $lan ($PXE_SUBNET_CIDR) - interface web aussi sur http://$PXE_IP/
-
-EOF
+# Interface amont inconnue (ni configurée, ni route par défaut au démarrage) :
+# \4 seul, qui peut alors afficher l'adresse du réseau PXE.
+if [[ -n "${PXE_UPLINK_INTERFACE:-}" ]]; then
+  ecrire_console "$PXE_UPLINK_INTERFACE" "$PXE_IP" "$lan"
+else
+  ecrire_console
+fi
 
 echo "Passerelle : $PXE_LAN_CIDR sur $lan, DHCP $PXE_DHCP_DEBUT-$PXE_DHCP_FIN, sortie par ${PXE_UPLINK_INTERFACE:-<aucune route par défaut>}."

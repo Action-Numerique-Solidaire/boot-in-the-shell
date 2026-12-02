@@ -56,6 +56,16 @@ SSH : ssh root@192.168.1.42   (mot de passe par défaut : admin, à changer avec
 bits login:
 ```
 
+En mode passerelle, l'adresse affichée est celle du Wi-Fi, et l'adresse du
+réseau PXE est ajoutée :
+
+```text
+Boot in the Shell - interface web : http://192.168.1.42/   (réseau du Wi-Fi)
+                                    http://192.168.42.1/   (réseau PXE, enp1s0)
+
+SSH : ssh root@192.168.1.42   (mot de passe par défaut : admin, à changer avec passwd)
+```
+
 **Le mot de passe `admin` et l'interface web sans authentification
 conviennent à un réseau d'atelier, pas à un réseau partagé.** Changer le mot de
 passe : `passwd`.

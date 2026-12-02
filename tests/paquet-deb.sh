@@ -229,7 +229,10 @@ P=/usr/share/bits-pxe-server/scripts/bits-passerelle.sh
 $P > /tmp/pg.log 2>&1 || { cat /tmp/pg.log; fail "12 : bits-passerelle.sh"; }
 ip -4 -o addr show dev lan0 | grep -F " 192.168.42.1/24 " >/dev/null || fail "12 : adresse du réseau PXE absente"
 nft list table inet bits | grep -F "masquerade" >/dev/null || fail "12 : NAT absent"
-[[ -s /run/issue.d/bits-passerelle.issue ]] || fail "12 : console sans l adresse du réseau PXE"
+# Console : adresse de la carte amont nommée (\4{carte}) ; \4 seul afficherait
+# la première carte active, souvent celle du réseau PXE.
+grep -F "http://192.168.42.1/" /run/issue.d/bits.issue >/dev/null || { cat /run/issue.d/bits.issue; fail "12 : console sans l adresse du réseau PXE"; }
+grep -E "ssh root@\\\\4\\{[^}]+\\}" /run/issue.d/bits.issue >/dev/null || { cat /run/issue.d/bits.issue; fail "12 : console sans la carte amont nommée"; }
 [[ ! -e /run/bits/dhcp-refuse ]] || fail "12 : refus DHCP sans autre serveur"
 grep -F "DHCP 192.168.42.100-192.168.42.250" /tmp/pg.log >/dev/null || { cat /tmp/pg.log; fail "12 : plage DHCP"; }
 echo "OK 12 : passerelle appliquée (adresse, NAT, aucun autre DHCP)"
@@ -245,7 +248,8 @@ rm -f /etc/bits-pxe-server/pxe.env.d/50-essai.env
 $P > /tmp/pg3.log 2>&1 || { cat /tmp/pg3.log; fail "12 : retour au mode proxy"; }
 ! nft list table inet bits >/dev/null 2>&1 || fail "12 : table nftables restée en mode proxy"
 ! ip -4 -o addr show dev lan0 | grep -F 192.168.42.1 >/dev/null || fail "12 : adresse restée en mode proxy"
-[[ ! -e /run/bits/dhcp-refuse && ! -e /run/issue.d/bits-passerelle.issue ]] || fail "12 : état resté en mode proxy"
+[[ ! -e /run/bits/dhcp-refuse ]] || fail "12 : état resté en mode proxy"
+grep -Fx "SSH : ssh root@\\4" /run/issue.d/bits.issue >/dev/null || { cat /run/issue.d/bits.issue; fail "12 : console du mode proxy"; }
 echo "OK 12 : retour au mode proxy, passerelle retirée"
 ip link del lan0
 

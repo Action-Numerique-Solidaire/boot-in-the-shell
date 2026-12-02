@@ -34,10 +34,9 @@ echo "$BITS_DEPOT" > /etc/apt/sources.list.d/bits.list
 mkdir -p /etc/ssh/sshd_config.d
 printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/bits.conf
 
-# --- console : adresse et accès SSH, recalculés par agetty (\4) ---------------------
-mkdir -p /etc/issue.d
-printf 'SSH : ssh root@\\4   (mot de passe par défaut : admin, à changer avec passwd)\n\n' \
-  > /etc/issue.d/bits-ssh.issue
+# Console (adresse de l'interface web, commande SSH, mot de passe admin) :
+# écrite à chaque démarrage par bits-pxe-server (bits-passerelle.sh), qui
+# connaît la carte du Wi-Fi en mode passerelle.
 
 # --- rattrapage : paquets installés au démarrage s'ils n'ont pas pu l'être ici ------
 cat > /etc/systemd/system/bits-installation.service <<'UNIT'

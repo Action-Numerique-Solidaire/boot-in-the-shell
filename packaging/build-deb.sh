@@ -142,6 +142,12 @@ cat > "$STAGE/DEBIAN/postinst" <<'POSTINST'
 set -e
 if [ "$1" = "configure" ]; then
   install -d -m 0755 /var/lib/bits /var/log/bits /srv/bits-data
+  # Message SSH en \4 écrit par les anciennes clés d'installation : faux en
+  # passerelle (adresse du réseau PXE). La console est désormais écrite en
+  # entier par bits-passerelle.sh, dans /run/issue.d/bits.issue.
+  if grep -qF 'ssh root@\4 ' /etc/issue.d/bits-ssh.issue 2>/dev/null; then
+    rm -f /etc/issue.d/bits-ssh.issue
+  fi
   # media.conf est un conffile, modifié dès qu'une image est activée : une
   # mise à jour ne le remplace pas. Killbit suivait la pré-release « latest »
   # (chaque commit) ; on le fait suivre la dernière version publiée.
@@ -229,7 +235,6 @@ install -d -m 0755 \
   "$WSTAGE/usr/share/$WEB" \
   "$WSTAGE/usr/lib/systemd/system" \
   "$WSTAGE/etc/nginx/sites-available" \
-  "$WSTAGE/etc/issue.d" \
   "$WSTAGE/usr/share/doc/$WEB"
 install -d -m 0750 "$WSTAGE/etc/sudoers.d"
 
@@ -237,7 +242,6 @@ install -m 0755 "$WEB_SRC/bits-web.py"      "$WSTAGE/usr/share/$WEB/bits-web.py"
 install -m 0644 "$WEB_SRC/index.html"       "$WSTAGE/usr/share/$WEB/index.html"
 install -m 0644 "$WEB_SRC/bits-web.service" "$WSTAGE/usr/lib/systemd/system/"
 install -m 0644 "$WEB_SRC/nginx-bits.conf"  "$WSTAGE/etc/nginx/sites-available/bits"
-install -m 0644 "$WEB_SRC/bits.issue"       "$WSTAGE/etc/issue.d/bits.issue"
 # sudo ignore un fichier de sudoers.d qui n'est pas en 0440 et root.
 install -m 0440 "$WEB_SRC/sudoers"          "$WSTAGE/etc/sudoers.d/bits-web"
 
@@ -263,14 +267,25 @@ CONTROL
 cat > "$WSTAGE/DEBIAN/conffiles" <<CONFFILES
 /etc/nginx/sites-available/bits
 /etc/sudoers.d/bits-web
-/etc/issue.d/bits.issue
 CONFFILES
 
 # Installer l'interface, c'est vouloir la voir : contrairement au serveur PXE,
 # elle est activée et démarrée tout de suite.
+cat > "$WSTAGE/DEBIAN/preinst" <<'PREINST'
+#!/bin/sh
+set -e
+# /etc/issue.d/bits.issue (adresse en \4, fausse en passerelle) n'est plus
+# livré : la console est écrite par bits-pxe-server (bits-passerelle.sh).
+dpkg-maintscript-helper rm_conffile /etc/issue.d/bits.issue 0.0.0+202612020000~ bits-web -- "$@"
+exit 0
+PREINST
+
 cat > "$WSTAGE/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
+# /etc/issue.d/bits.issue (adresse en \4, fausse en passerelle) n'est plus
+# livré : la console est écrite par bits-pxe-server (bits-passerelle.sh).
+dpkg-maintscript-helper rm_conffile /etc/issue.d/bits.issue 0.0.0+202612020000~ bits-web -- "$@"
 if [ "$1" = "configure" ]; then
   if ! getent passwd bits-web >/dev/null; then
     adduser --system --group --no-create-home --home /nonexistent \
@@ -335,6 +350,9 @@ PRERM
 cat > "$WSTAGE/DEBIAN/postrm" <<'POSTRM'
 #!/bin/sh
 set -e
+# /etc/issue.d/bits.issue (adresse en \4, fausse en passerelle) n'est plus
+# livré : la console est écrite par bits-pxe-server (bits-passerelle.sh).
+dpkg-maintscript-helper rm_conffile /etc/issue.d/bits.issue 0.0.0+202612020000~ bits-web -- "$@"
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
   rm -f /etc/nginx/sites-enabled/bits
   if [ -e /var/lib/bits-web/default-desactive ] && [ -e /etc/nginx/sites-available/default ]; then
@@ -351,7 +369,7 @@ if [ "$1" = "purge" ]; then
 fi
 exit 0
 POSTRM
-chmod 0755 "$WSTAGE/DEBIAN/postinst" "$WSTAGE/DEBIAN/prerm" "$WSTAGE/DEBIAN/postrm"
+chmod 0755 "$WSTAGE/DEBIAN/preinst" "$WSTAGE/DEBIAN/postinst" "$WSTAGE/DEBIAN/prerm" "$WSTAGE/DEBIAN/postrm"
 
 WDEB="$OUT_DIR/${WEB}_${VERSION}_all.deb"
 dpkg-deb --root-owner-group --build "$WSTAGE" "$WDEB" >/dev/null
