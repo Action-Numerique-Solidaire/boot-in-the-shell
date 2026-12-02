@@ -57,11 +57,14 @@ install -m 0644 "$PKG_SRC/bits-sync.service"     "$STAGE/usr/lib/systemd/system/
 install -m 0644 "$PKG_SRC/bits-lan.service"      "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$PKG_SRC/bits-telechargement@.service" "$STAGE/usr/lib/systemd/system/"
 
-# La configuration part dans /etc en conffiles : dpkg préservera les
-# modifications de l'administrateur lors d'une mise à jour.
+# pxe.env part dans /etc en conffile : dpkg préservera les modifications de
+# l'administrateur lors d'une mise à jour.
 install -m 0644 "$PROTO_SRC/config/pxe.env.example"   "$STAGE/etc/$PKG/pxe.env"
-install -m 0644 "$PROTO_SRC/config/media.conf.example" "$STAGE/etc/$PKG/media.conf"
 # Catalogue de référence, hors /etc : mis à jour avec le paquet (voir bitsctl).
+# media.conf n'est PAS un conffile : bitsctl et l'interface web l'écrivent à
+# chaque activation, et dpkg posait alors une question à chaque mise à jour
+# qui changeait le catalogue, ce qui bloquait les mises à jour automatiques.
+# Le postinst le crée depuis ce catalogue s'il n'existe pas.
 install -m 0644 "$PROTO_SRC/config/media.conf.example" "$STAGE/usr/share/$PKG/catalogue.conf"
 
 install -m 0644 "$PROTO_SRC/README.md"   "$STAGE/usr/share/doc/$PKG/"
@@ -131,7 +134,6 @@ CONTROL
 # configuration en place lors d'une mise à jour.
 cat > "$STAGE/DEBIAN/conffiles" <<CONFFILES
 /etc/$PKG/pxe.env
-/etc/$PKG/media.conf
 CONFFILES
 
 # Installer le paquet n'active RIEN : répondre aux démarrages PXE d'un réseau
@@ -142,14 +144,19 @@ cat > "$STAGE/DEBIAN/postinst" <<'POSTINST'
 set -e
 if [ "$1" = "configure" ]; then
   install -d -m 0755 /var/lib/bits /var/log/bits /srv/bits-data
+  # Sur un serveur installé avant, media.conf était un conffile : dpkg le
+  # laisse en place (conffile obsolète), avec les images activées.
+  if [ ! -e /etc/bits-pxe-server/media.conf ]; then
+    install -m 0644 /usr/share/bits-pxe-server/catalogue.conf /etc/bits-pxe-server/media.conf
+  fi
   # Message SSH en \4 écrit par les anciennes clés d'installation : faux en
   # passerelle (adresse du réseau PXE). La console est désormais écrite en
   # entier par bits-passerelle.sh, dans /run/issue.d/bits.issue.
   if grep -qF 'ssh root@\4 ' /etc/issue.d/bits-ssh.issue 2>/dev/null; then
     rm -f /etc/issue.d/bits-ssh.issue
   fi
-  # media.conf est un conffile, modifié dès qu'une image est activée : une
-  # mise à jour ne le remplace pas. Killbit suivait la pré-release « latest »
+  # media.conf, modifié dès qu'une image est activée, n'est jamais remplacé
+  # par une mise à jour. Killbit suivait la pré-release « latest »
   # (chaque commit) ; on le fait suivre la dernière version publiée.
   if [ -f /etc/bits-pxe-server/media.conf ]; then
     sed -i 's#/killbit-image/releases/download/latest/#/killbit-image/releases/latest/download/#g' /etc/bits-pxe-server/media.conf
@@ -204,6 +211,7 @@ if [ "$1" = "purge" ]; then
   # Compléments de configuration hors conffile (mode écrit par la clé
   # d'installation) : dpkg ne les connaît pas.
   rm -rf /etc/bits-pxe-server/pxe.env.d
+  rm -f /etc/bits-pxe-server/media.conf
   rmdir /etc/bits-pxe-server 2>/dev/null || true
   echo "Les images téléchargées restent dans /srv/bits-data : à supprimer à la main si besoin."
 fi

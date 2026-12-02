@@ -76,7 +76,10 @@ bitsctl media list | grep -E "^ +à publier +killbit " >/dev/null || { bitsctl m
 bitsctl media disable killbit >/dev/null
 grep -E "^no\|killbit\|" /etc/bits-pxe-server/media.conf >/dev/null || fail "3 : media disable sans effet"
 if bitsctl media enable inexistant 2>/dev/null; then fail "3 : un média inconnu est accepté"; fi
-# Le catalogue est un conffile : bitsctl ne doit pas changer ses droits.
+# media.conf, écrit par bitsctl, ne doit pas être un conffile : dpkg poserait
+# une question à chaque mise à jour du catalogue (mises à jour automatiques
+# bloquées). bitsctl ne doit pas non plus changer ses droits.
+! dpkg-query -W -f="\${Conffiles}" bits-pxe-server | grep -F media.conf >/dev/null || fail "3 : media.conf est un conffile"
 [[ "$(stat -c %a /etc/bits-pxe-server/media.conf)" == 644 ]] || fail "3 : droits du catalogue modifiés"
 # sudo accorde « bitsctl media … * » à l interface web : un argument en trop
 # doit être refusé, pas ignoré.

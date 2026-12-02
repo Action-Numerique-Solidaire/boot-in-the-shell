@@ -27,9 +27,9 @@ set -Eeuo pipefail
 SCRIPTS="${BITS_SCRIPTS:-/usr/share/bits-pxe-server/scripts}"
 export PXE_CONFIG_FILE="${PXE_CONFIG_FILE:-/etc/bits-pxe-server/pxe.env}"
 export PXE_MEDIA_FILE="${PXE_MEDIA_FILE:-/etc/bits-pxe-server/media.conf}"
-# Catalogue de référence livré avec le paquet. media.conf, lui, est un
-# conffile : une image ajoutée dans une version ultérieure n'y apparaît pas
-# lors d'une mise à jour. « media enable » la reprend alors d'ici.
+# Catalogue de référence livré avec le paquet. media.conf, lui, n'est jamais
+# remplacé par une mise à jour : une image ajoutée dans une version ultérieure
+# n'y apparaît pas. « media enable » la reprend alors d'ici.
 CATALOGUE="${BITS_CATALOGUE:-/usr/share/bits-pxe-server/catalogue.conf}"
 LOG_DIR="${BITS_LOG_DIR:-/var/log/bits}"
 STATE_DIR="${PXE_STATE_DIR:-/var/lib/bits}"

@@ -449,7 +449,10 @@ grep -q '^#!ipxe' "$WORK/menu.ipxe" || die "menu.ipxe n'est pas un script iPXE"
 grep -q '^item killbit ' "$WORK/menu.ipxe" || die "Killbit absent du menu"
 # shellcheck disable=SC2016  # ${target} est une variable iPXE, littérale ici
 grep -q '^choose target && goto ${target}$' "$WORK/menu.ipxe" || die "Le menu a un choix par défaut ou un délai"
-echo "  HTTP  menu.ipxe : $(wc -l < "$WORK/menu.ipxe") lignes, Killbit présent, aucun choix par défaut"
+# La console d'iPXE n'affiche que l'ASCII : « sécurisé » doit y être « securise ».
+LC_ALL=C grep -q '[^ -~]' <(tr -d '\n' < "$WORK/menu.ipxe") && die "Caractères non ASCII dans le menu : $(LC_ALL=C grep -n '[^ -~]' "$WORK/menu.ipxe" | head -3)"
+grep -q '^item killbit Killbit - effacement securise$' "$WORK/menu.ipxe" || die "Libellé Killbit mal translittéré"
+echo "  HTTP  menu.ipxe : $(wc -l < "$WORK/menu.ipxe") lignes, Killbit présent, aucun choix par défaut, ASCII seul"
 if (( PASSERELLE )); then
   # dnsmasq n'écoute que sur le réseau PXE, que l'hôte n'atteint pas : TFTP
   # éprouvé depuis le serveur, sur son adresse du réseau PXE.
@@ -672,8 +675,11 @@ if (( WEB )); then
   grep -qF "http://$server_ip/" <<<"$banniere" || { echo "$banniere"; die "La console n'affiche pas http://$server_ip/"; }
   echo "  console : « $(grep -F "http://$server_ip/" <<<"$banniere" | head -1) »"
   if (( PASSERELLE )); then
-    grep -qF "Réseau PXE : $LAN.1 " <<<"$banniere" || { echo "$banniere"; die "La console n'affiche pas le réseau PXE"; }
-    echo "  console : « $(grep -F "Réseau PXE" <<<"$banniere" | head -1) »"
+    # \4 seul donnait l'adresse de la première carte active, celle du réseau
+    # PXE : la carte amont est nommée, et le réseau PXE a sa propre ligne.
+    grep -qF "http://$LAN.1/   (réseau PXE" <<<"$banniere" || { echo "$banniere"; die "La console n'affiche pas le réseau PXE"; }
+    grep -qE "ssh root@${server_ip//./\\.}( |$)" <<<"$banniere" || { echo "$banniere"; die "La console ne donne pas SSH sur l'adresse amont"; }
+    echo "  console : « $(grep -F "réseau PXE" <<<"$banniere" | head -1 | sed 's/^ *//') »"
     # bits-lan au démarrage, sans attendre la publication.
     "${SSH[@]}" "systemctl is-active --quiet bits-lan.service && ip -4 -o addr show | grep -qF ' $LAN.1/24 '" \
       || die "Réseau PXE non rétabli au démarrage (bits-lan.service)"

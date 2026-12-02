@@ -69,7 +69,9 @@ ecrire_console() {  # ecrire_console [<interface amont> <adresse PXE> <interface
   {
     if [[ -e /usr/share/bits-web/bits-web.py ]]; then
       if [[ $# -eq 3 ]]; then
-        printf 'Boot in the Shell - interface web : http://%s/   (réseau du Wi-Fi)\n' "$adresse"
+        local reseau="réseau amont, $1"
+        interface_sans_fil "$1" && reseau="réseau du Wi-Fi"
+        printf 'Boot in the Shell - interface web : http://%s/   (%s)\n' "$adresse" "$reseau"
         printf '                                    http://%s/   (réseau PXE, %s)\n\n' "$2" "$3"
       else
         printf 'Boot in the Shell - interface web : http://%s/\n\n' "$adresse"

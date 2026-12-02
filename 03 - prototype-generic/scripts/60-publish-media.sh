@@ -352,6 +352,26 @@ fi
 # Aucune entrée par défaut et aucun délai : « choose » attend un choix. Un
 # poste démarré sur le réseau par erreur ne lance jamais une installation ni un
 # effacement de lui-même.
+#
+# La console d'iPXE n'affiche que l'ASCII : chaque lettre accentuée, codée en
+# UTF-8 sur deux octets, sortait en deux caractères parasites. Le menu entier
+# est translittéré (é → e, « → ", œ → oe).
+en_ascii() {
+  python3 -I -c '
+import sys, unicodedata
+# Guillemets français : espace intérieure retirée avec eux.
+texte = sys.stdin.read()
+for avant, apres in (("\u00ab ", "\""), ("\u00ab\u00a0", "\""), (" \u00bb", "\""), ("\u00a0\u00bb", "\"")):
+    texte = texte.replace(avant, apres)
+remplace = {"\u00ab": "\"", "\u00bb": "\"", "\u2018": "\x27", "\u2019": "\x27",
+            "\u201c": "\"", "\u201d": "\"", "\u2013": "-", "\u2014": "-", "\u2026": "...",
+            "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE",
+            "\u00a0": " ", "\u202f": " "}
+texte = "".join(remplace.get(c, c) for c in texte)
+texte = unicodedata.normalize("NFKD", texte)
+sys.stdout.write("".join(c for c in texte if ord(c) < 128))
+'
+}
 {
   cat <<EOF
 #!ipxe
@@ -445,7 +465,7 @@ goto menu
 :reboot
 reboot
 EOF
-} > "$menu_file.tmp"
+} | en_ascii > "$menu_file.tmp"
 chmod 0644 "$menu_file.tmp"
 mv -f "$menu_file.tmp" "$menu_file"
 
