@@ -28,7 +28,11 @@ windows_bat() {
       for c in TPM SecureBoot CPU RAM Storage; do
         echo "reg add HKLM\\SYSTEM\\Setup\\LabConfig /v Bypass${c}Check /t REG_DWORD /d 1 /f >nul"
       done
-      setup='Z:\setup.exe /unattend:%SYSTEMROOT%\System32\autounattend.xml'
+      # sources\setup.exe, programme classique de WinPE : celui de la racine
+      # (nouveau programme de 24H2) part en mise à niveau (MOUPG), veut écrire
+      # Z:\$WINDOWS.~BT sur le partage en lecture seule, ignore LabConfig, et
+      # échoue (« Échec de l'installation de Windows », Dell réel, 4/12).
+      setup='Z:\sources\setup.exe /unattend:%SYSTEMROOT%\System32\autounattend.xml'
     fi
     cat <<EOF
 set essai=0
