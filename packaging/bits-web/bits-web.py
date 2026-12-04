@@ -690,6 +690,14 @@ def _suivre_postes(lecteur, baux_vus, sondes):
         _evenement_http(poste_de(m.group(1), None, instant), instant, m.group(3), libelles)
         change = True
 
+    # Poste déjà au travail quand le service a démarré (mise à jour pendant
+    # une installation) : il n'a ni nouveau bail ni nouvelle demande, mais
+    # sa connexion NFS ou Samba le fait apparaître.
+    suivies = {p["ip"] for p in connectes.values()}
+    for ip in connexions.keys() - suivies - locales:
+        poste_de(ip, None, maintenant)
+        change = True
+
     for cle, p in list(connectes.items()):
         ip = p["ip"]
         actives = connexions.get(ip, set())
