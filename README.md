@@ -134,6 +134,12 @@ l'interface web qu'une nouvelle version est disponible.
   (`bits-sync.service`) et après chaque mise à jour du paquet.
 - Le journal de l'opération s'affiche en direct dans l'interface web, et avec
   `bitsctl log -f`.
+- L'onglet **Postes** liste les postes présents sur le réseau PXE et leur
+  état : menu, image démarrée, racine NFS montée, support Windows lu sur le
+  partage. Un poste qui ne répond plus depuis 3 minutes passe dans l'onglet
+  **Historique** (300 dernières visites, avec leurs étapes). Le serveur ne voit
+  pas ce qui se passe dans le système démarré (avancement d'un effacement
+  Killbit, par exemple).
 
 ---
 

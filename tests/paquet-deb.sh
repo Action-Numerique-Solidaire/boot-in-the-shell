@@ -170,6 +170,20 @@ if [[ -f /tmp/bits-web.deb ]]; then
   curl -fsS http://127.0.0.1/pxe/menu.ipxe | grep -Fx "#!ipxe" >/dev/null || fail "8 : /pxe/ non servi par nginx"
   echo "OK 8 : service web et nginx"
 
+  # Onglet « Postes » : la demande du menu, lue dans le journal nginx de /pxe/,
+  # fait apparaître le poste, et l état est écrit dans /var/lib/bits-web.
+  grep -F "GET /pxe/menu.ipxe" /var/log/bits-web/pxe.log >/dev/null || fail "8 : /pxe/ absent de /var/log/bits-web/pxe.log"
+  curl -fsS http://127.0.0.1/pxe/menu.ipxe >/dev/null
+  poste=""
+  for _ in $(seq 30); do
+    poste=$(curl -fsS http://127.0.0.1/api/postes | python3 -c "import json,sys; print(*[p[\"etat\"] for p in json.load(sys.stdin)[\"connectes\"] if p[\"ip\"]==\"127.0.0.1\"])")
+    [[ "$poste" == "Menu PXE" ]] && break; sleep 0.5
+  done
+  [[ "$poste" == "Menu PXE" ]] || { cat /tmp/web.log; fail "8 : poste non suivi (état : $poste)"; }
+  for _ in $(seq 20); do [[ -s /var/lib/bits-web/postes/postes.json ]] && break; sleep 0.5; done
+  [[ "$(stat -c %U /var/lib/bits-web/postes/postes.json 2>/dev/null)" == bits-web ]] || fail "8 : postes.json non écrit par bits-web"
+  echo "OK 8 : suivi des postes"
+
   # 9. frontière de privilèges
   r=$(curl -s -X POST -H "X-BITS-Requete: 1" -H "Content-Type: application/json" -d "{\"active\": true}" http://127.0.0.1/api/media/killbit)
   grep -E "^yes\|killbit\|" /etc/bits-pxe-server/media.conf >/dev/null || { echo "$r"; cat /tmp/web.log; fail "9 : activation par l API"; }

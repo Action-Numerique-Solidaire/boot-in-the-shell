@@ -243,6 +243,7 @@ install -d -m 0755 \
   "$WSTAGE/usr/share/$WEB" \
   "$WSTAGE/usr/lib/systemd/system" \
   "$WSTAGE/etc/nginx/sites-available" \
+  "$WSTAGE/etc/logrotate.d" \
   "$WSTAGE/usr/share/doc/$WEB"
 install -d -m 0750 "$WSTAGE/etc/sudoers.d"
 
@@ -250,6 +251,7 @@ install -m 0755 "$WEB_SRC/bits-web.py"      "$WSTAGE/usr/share/$WEB/bits-web.py"
 install -m 0644 "$WEB_SRC/index.html"       "$WSTAGE/usr/share/$WEB/index.html"
 install -m 0644 "$WEB_SRC/bits-web.service" "$WSTAGE/usr/lib/systemd/system/"
 install -m 0644 "$WEB_SRC/nginx-bits.conf"  "$WSTAGE/etc/nginx/sites-available/bits"
+install -m 0644 "$WEB_SRC/logrotate"        "$WSTAGE/etc/logrotate.d/bits-web"
 # sudo ignore un fichier de sudoers.d qui n'est pas en 0440 et root.
 install -m 0440 "$WEB_SRC/sudoers"          "$WSTAGE/etc/sudoers.d/bits-web"
 
@@ -265,7 +267,8 @@ Homepage: https://github.com/Action-Numerique-Solidaire/boot-in-the-shell
 Description: Interface web du serveur PXE Boot in the Shell
  Page web servie sur le port 80 du serveur PXE : liste des images que le
  serveur peut proposer (Ubuntu, Zorin OS, Killbit, Clonezilla…), activation
- ou désactivation de chacune, publication et journal en direct.
+ ou désactivation de chacune, publication et journal en direct ; postes
+ du réseau PXE (image démarrée, état) et historique de leurs visites.
  .
  Le service tourne sans privilège ; sudo ne lui accorde que l'activation
  d'une image et le lancement de la publication. Il prend la place du site
@@ -274,6 +277,7 @@ CONTROL
 
 cat > "$WSTAGE/DEBIAN/conffiles" <<CONFFILES
 /etc/nginx/sites-available/bits
+/etc/logrotate.d/bits-web
 /etc/sudoers.d/bits-web
 CONFFILES
 
@@ -300,6 +304,11 @@ if [ "$1" = "configure" ]; then
       --gecos "Interface web de Boot in the Shell" bits-web >/dev/null
   fi
   install -d -m 0755 /var/lib/bits-web
+  # Postes vus sur le réseau PXE et leur historique (onglet « Postes »).
+  install -d -m 0755 -o bits-web -g bits-web /var/lib/bits-web/postes
+  # Journal des demandes /pxe/, écrit par nginx : le répertoire doit exister
+  # avant le rechargement de nginx.
+  install -d -m 0755 /var/log/bits-web
 
   # Le site « default » de nginx écoute aussi en default_server sur le port
   # 80 : on ne le désactive que s'il est intact, et on le note pour le
@@ -373,7 +382,7 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
   fi
 fi
 if [ "$1" = "purge" ]; then
-  rm -rf /var/lib/bits-web
+  rm -rf /var/lib/bits-web /var/log/bits-web
 fi
 exit 0
 POSTRM

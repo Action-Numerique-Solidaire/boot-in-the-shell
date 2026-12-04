@@ -155,6 +155,10 @@ Depuis n'importe quel poste du réseau, ouvrir l'adresse affichée
   publie aussitôt. Une version téléchargée mais pas encore servie est marquée
   « Nouvelle version à publier ».
 - Le journal de l'opération en cours s'affiche en direct.
+- **Postes** : les postes démarrés sur le réseau et leur état (menu, image
+  démarrée, système en marche, installation Windows) ; **Historique** : les
+  visites terminées, un poste passant dans l'historique 3 minutes après
+  avoir cessé de répondre.
 
 L'interface n'a **pas d'authentification** : elle convient à un réseau
 d'atelier, pas à un réseau partagé.

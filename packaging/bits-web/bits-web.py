@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import threading
@@ -460,6 +461,275 @@ def publier_apres_telechargement(ident, delai=6 * 3600):
             sys.stderr.write(f"bits-web : publication après téléchargement de {ident} refusée : {refus}\n")
 
 
+# --- postes du réseau PXE --------------------------------------------------------
+#
+# Un poste apparaît quand il prend une adresse au DHCP de BITS (mode
+# passerelle) ou quand il demande un fichier de démarrage (/pxe/, les deux
+# modes). Ce que le serveur sait déjà de lui suffit à suivre son état, sans
+# rien installer sur le poste :
+#   - journal nginx de /pxe/ : menu, image choisie, entrée Windows ;
+#   - connexions TCP établies (ss) : racine NFS montée (port 2049), support
+#     Windows lu sur le partage Samba (port 445) ;
+#   - table ARP du noyau : présence. Un poste dont l'entrée vieillit reçoit un
+#     datagramme UDP (port 9, « discard ») : le noyau renvoie alors une
+#     requête ARP, à laquelle répond même un Windows qui refuse le ping.
+# Un poste muet depuis ABSENCE secondes est déconnecté : sa visite passe dans
+# l'historique. Un redémarrage (installation Windows, par exemple) dure moins
+# longtemps et reste dans la même visite.
+
+POSTES_FILE = os.environ.get("BITS_POSTES_FILE", "/var/lib/bits-web/postes/postes.json")
+PXE_LOG = os.environ.get("BITS_PXE_LOG", "/var/log/bits-web/pxe.log")
+ABSENCE = int(os.environ.get("BITS_POSTES_ABSENCE", "180"))
+HISTORIQUE_MAX = 300
+EVENEMENTS_MAX = 40
+LOG_RE = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "(?:GET|HEAD) (/pxe/\S*) [^"]*" (\d{3}) ')
+VIVANT = {"REACHABLE", "DELAY", "PROBE", "PERMANENT", "NOARP"}
+
+_postes_lock = threading.Lock()
+_postes = {"connectes": {}, "historique": []}
+
+
+def _ecrire_postes():
+    try:
+        os.makedirs(os.path.dirname(POSTES_FILE), exist_ok=True)
+        tmp = POSTES_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_postes, f, ensure_ascii=False)
+        os.replace(tmp, POSTES_FILE)
+    except OSError as e:
+        sys.stderr.write(f"bits-web : {POSTES_FILE} : {e}\n")
+
+
+def _charger_postes():
+    try:
+        with open(POSTES_FILE, encoding="utf-8") as f:
+            donnees = json.load(f)
+        if isinstance(donnees.get("connectes"), dict) and isinstance(donnees.get("historique"), list):
+            _postes.update(donnees)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _voisins():
+    """{ip: (mac, état)} de la table ARP."""
+    voisins = {}
+    try:
+        for v in json.loads(subprocess.run(["ip", "-j", "-4", "neigh", "show"], capture_output=True,
+                                           text=True, timeout=5).stdout or "[]"):
+            voisins[v.get("dst")] = (v.get("lladdr"), (v.get("state") or [""])[0])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return voisins
+
+
+def _baux():
+    """{mac: (ip, nom, expiration)} des baux DHCP de BITS (mode passerelle)."""
+    baux = {}
+    try:
+        with open(os.path.join(STATE_DIR, "dnsmasq.leases"), encoding="utf-8") as f:
+            for l in f:
+                c = l.split()
+                if len(c) >= 4:
+                    baux[c[1].lower()] = (c[2], None if c[3] == "*" else c[3], c[0])
+    except OSError:
+        pass
+    return baux
+
+
+def _connexions():
+    """{ip: {2049, 445}} : connexions TCP établies avec le serveur NFS ou Samba."""
+    actives = {}
+    try:
+        sortie = subprocess.run(["ss", "-Htn", "state", "established", "( sport = :2049 or sport = :445 )"],
+                                capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return actives
+    for l in sortie.splitlines():
+        c = l.split()
+        if len(c) < 4:
+            continue
+        port = c[2].rsplit(":", 1)[-1]
+        pair = c[3].rsplit(":", 1)[0].removeprefix("[::ffff:").rstrip("]")
+        actives.setdefault(pair, set()).add(int(port))
+    return actives
+
+
+class _LecteurJournal:
+    """Lignes ajoutées au journal nginx de /pxe/ depuis la lecture précédente.
+    Au premier passage, on part de la fin : l'historique n'est pas rejoué."""
+
+    def __init__(self, chemin):
+        self.chemin, self.inode, self.pos = chemin, None, None
+
+    def lignes(self):
+        try:
+            st = os.stat(self.chemin)
+        except OSError:
+            self.inode = self.inode or 0    # créé plus tard : lu depuis le début
+            return []
+        if self.inode != st.st_ino or self.pos is None or st.st_size < self.pos:
+            # Premier passage : fin du fichier ; rotation : début du nouveau.
+            self.pos = st.st_size if self.inode is None else 0
+            self.inode = st.st_ino
+        if st.st_size == self.pos:
+            return []
+        with open(self.chemin, "rb") as f:
+            f.seek(self.pos)
+            bloc = f.read(4 * 1024 * 1024)
+        fin = bloc.rfind(b"\n") + 1
+        self.pos += fin
+        return bloc[:fin].decode("utf-8", "replace").splitlines()
+
+
+def _evenement(poste, instant, texte, etat=True):
+    ev = poste["evenements"]
+    if ev and ev[-1][1] == texte:
+        return
+    ev.append([instant, texte])
+    del ev[:-EVENEMENTS_MAX]
+    if etat:
+        poste["etat"], poste["etat_depuis"] = texte, instant
+
+
+def _evenement_http(poste, instant, chemin, libelles):
+    parties = chemin.split("?", 1)[0].split("/")       # ["", "pxe", <id ou fichier>, ...]
+    if len(parties) == 3 and parties[2] == "menu.ipxe":
+        poste["image"] = None
+        return _evenement(poste, instant, "Menu PXE")
+    if len(parties) < 4 or not ID_RE.match(parties[2]):
+        return
+    ident, fichier = parties[2], parties[-1]
+    libelle = libelles.get(ident, ident)
+    if fichier in ("install.bat", "install-auto.bat"):
+        poste["image"] = ident
+    if fichier == "install-auto.bat":
+        return _evenement(poste, instant, f"{libelle} : installation automatique (WinPE)")
+    if fichier == "install.bat":
+        return _evenement(poste, instant, f"{libelle} : installation guidée (WinPE)")
+    if poste.get("image") != ident or poste["etat"] == "Menu PXE":
+        poste["image"] = ident
+        _evenement(poste, instant, f"Démarrage de {libelle}")
+
+
+def _nouveau_poste(cle, mac, ip, instant):
+    return {"cle": cle, "mac": mac, "ip": ip, "nom": None, "debut": instant, "vu": instant,
+            "etat": "", "etat_depuis": instant, "image": None, "evenements": [], "connexions": []}
+
+
+def _suivre_postes(lecteur, baux_vus, sondes):
+    maintenant = time.time()
+    voisins, baux, connexions = _voisins(), _baux(), _connexions()
+    libelles = {m["id"]: m["libelle"] for m in lire_catalogue()}
+    mac_de_ip = {ip: mac for ip, (mac, _) in voisins.items() if mac}
+    for mac, (ip, _, _) in baux.items():
+        mac_de_ip.setdefault(ip, mac)
+    connectes = _postes["connectes"]
+    change = False
+
+    def poste_de(ip, mac, instant):
+        mac = (mac or mac_de_ip.get(ip) or "").lower() or None
+        cle = mac or f"ip:{ip}"
+        p = connectes.get(cle)
+        if p is None:
+            # Une visite connue par son adresse seulement prend la MAC dès
+            # qu'elle apparaît.
+            p = connectes.pop(f"ip:{ip}", None) if mac else None
+            if p is None:
+                p = _nouveau_poste(cle, mac, ip, instant)
+            p["cle"], p["mac"] = cle, mac
+            connectes[cle] = p
+        p["ip"], p["vu"], p["debut"] = ip, max(p["vu"], instant), min(p["debut"], instant)
+        bail = baux.get(mac) if mac else None
+        if bail and bail[1]:
+            p["nom"] = bail[1]
+        return p
+
+    # Bail DHCP nouveau ou renouvelé : le poste vient de demander une adresse.
+    # Ceux d'avant le démarrage du service sont déjà dans baux_vus.
+    for mac, (ip, _, expiration) in baux.items():
+        if baux_vus.get(mac) != expiration:
+            baux_vus[mac] = expiration
+            p = poste_de(ip, mac, maintenant)
+            # Renouvellement d'un système démarré : noté, sans changer l'état.
+            _evenement(p, maintenant, f"Adresse {ip} (DHCP)", etat=not p["etat"])
+            change = True
+    for ligne in lecteur.lignes():
+        m = LOG_RE.match(ligne)
+        if not m or not m.group(4).startswith(("2", "3")):
+            continue
+        try:
+            instant = time.mktime(time.strptime(m.group(2), "%d/%b/%Y:%H:%M:%S %z"))
+        except ValueError:
+            instant = maintenant
+        _evenement_http(poste_de(m.group(1), None, instant), instant, m.group(3), libelles)
+        change = True
+
+    for cle, p in list(connectes.items()):
+        ip = p["ip"]
+        actives = connexions.get(ip, set())
+        mac_arp, etat_arp = voisins.get(ip, (None, ""))
+        if p["mac"] and mac_arp and mac_arp.lower() != p["mac"]:
+            etat_arp = ""                      # l'adresse a changé de poste
+        libelle = libelles.get(p.get("image"), p.get("image") or "système")
+        for port, ouvert, ferme in (
+                (2049, f"{libelle} : démarré, racine NFS montée", f"{libelle} : racine NFS fermée"),
+                (445, f"{libelle} : lecture du support d'installation", f"{libelle} : support d'installation fermé")):
+            if port in actives and port not in p["connexions"]:
+                p["connexions"].append(port)
+                _evenement(p, maintenant, ouvert)
+                change = True
+            elif port not in actives and port in p["connexions"]:
+                p["connexions"].remove(port)
+                _evenement(p, maintenant, ferme)
+                change = True
+        if actives or etat_arp in VIVANT:
+            p["vu"] = maintenant
+        elif etat_arp in ("STALE", "") and sondes.get(ip, 0) < maintenant - 20:
+            # Entrée ARP vieillie ou effacée : un datagramme force une requête ARP.
+            sondes[ip] = maintenant
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.sendto(b"", (ip, 9))
+            except OSError:
+                pass
+        if maintenant - p["vu"] > ABSENCE:
+            p["fin"] = p["vu"]
+            p["connexions"] = []
+            _evenement(p, p["vu"], "Ne répond plus", etat=False)
+            _postes["historique"].insert(0, connectes.pop(cle))
+            del _postes["historique"][HISTORIQUE_MAX:]
+            change = True
+    return change
+
+
+def suivi_postes():
+    _charger_postes()
+    lecteur, baux_vus, sondes = _LecteurJournal(PXE_LOG), {}, {}
+    # Baux déjà là au démarrage du service : connus, pas nouveaux.
+    baux_vus.update({mac: b[2] for mac, b in _baux().items()})
+    dernier_ecrit = 0
+    while True:
+        try:
+            with _postes_lock:
+                change = _suivre_postes(lecteur, baux_vus, sondes)
+                # « vu » change à chaque tour : on n'écrit qu'une fois par minute
+                # si rien d'autre n'a changé.
+                if change or time.time() - dernier_ecrit > 60:
+                    _ecrire_postes()
+                    dernier_ecrit = time.time()
+        except Exception as e:      # le suivi ne doit jamais s'arrêter
+            sys.stderr.write(f"bits-web : suivi des postes : {e!r}\n")
+        time.sleep(5)
+
+
+def postes():
+    with _postes_lock:
+        connectes = sorted(_postes["connectes"].values(), key=lambda p: p["debut"], reverse=True)
+        return {"connectes": json.loads(json.dumps(connectes)),
+                "historique": json.loads(json.dumps(_postes["historique"])),
+                "maintenant": time.time(), "absence": ABSENCE}
+
+
 # --- HTTP ------------------------------------------------------------------------
 
 class Gestionnaire(BaseHTTPRequestHandler):
@@ -496,6 +766,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._fichier("index.html", "text/html; charset=utf-8")
         if url.path == "/api/etat":
             return self._json(HTTPStatus.OK, etat())
+        if url.path == "/api/postes":
+            return self._json(HTTPStatus.OK, postes())
         if url.path == "/api/journal":
             try:
                 depuis = max(0, int(parse_qs(url.query).get("depuis", ["0"])[0]))
@@ -587,6 +859,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
 def main():
     serveur = ThreadingHTTPServer((ADDR, PORT), Gestionnaire)
     serveur.daemon_threads = True
+    threading.Thread(target=suivi_postes, daemon=True).start()
     sys.stderr.write(f"bits-web : écoute sur {ADDR}:{PORT}\n")
     serveur.serve_forever()
 
