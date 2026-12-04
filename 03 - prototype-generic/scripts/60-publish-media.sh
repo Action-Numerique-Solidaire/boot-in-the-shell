@@ -23,6 +23,7 @@ windows_bat() {
     echo '@echo off'
     echo 'echo BITS : initialisation du reseau...'
     echo 'wpeinit'
+    echo 'wpeutil WaitForNetwork >nul'
     if [[ "$1" == auto ]]; then
       echo 'echo BITS : installation automatique, le disque 0 va etre efface.'
       for c in TPM SecureBoot CPU RAM Storage; do
@@ -34,13 +35,16 @@ windows_bat() {
       # échoue (« Échec de l'installation de Windows », Dell réel, 4/12).
       setup='Z:\sources\setup.exe /unattend:%SYSTEMROOT%\System32\autounattend.xml'
     fi
+    # Le réseau de WinPE peut mettre plus d'une minute à passer (Latitude 5590 :
+    # adresse obtenue, partage injoignable pendant 30 s, joignable ensuite à la
+    # main) : 2 minutes d'essais, puis une touche pour recommencer.
     cat <<EOF
 set essai=0
 :montage
 set /a essai+=1
-net use Z: \\\\$PXE_IP\\pxe_$id /user:$SAMBA_USER $SAMBA_USER && goto setup
-if %essai% GEQ 10 goto echec
-echo Partage $PXE_IP injoignable, nouvel essai dans 3 s (%essai%/10)...
+net use Z: \\\\$PXE_IP\\pxe_$id /user:$SAMBA_USER $SAMBA_USER >nul 2>&1 && goto setup
+if %essai% GEQ 40 goto echec
+if %essai%==1 echo BITS : attente du partage \\\\$PXE_IP\\pxe_$id (2 min au plus)...
 ping -n 4 127.0.0.1 >nul
 goto montage
 :setup
@@ -48,9 +52,14 @@ $setup
 goto fin
 :echec
 echo.
-echo ECHEC : partage \\\\$PXE_IP\\pxe_$id injoignable.
-echo Diagnostic : ipconfig, ping $PXE_IP, net use.
+echo ECHEC : partage \\\\$PXE_IP\\pxe_$id injoignable depuis 2 min.
 ipconfig
+net use Z: \\\\$PXE_IP\\pxe_$id /user:$SAMBA_USER $SAMBA_USER && goto setup
+echo.
+echo Une touche pour reessayer 2 min ; Ctrl+C pour garder l'invite de commandes.
+pause >nul
+set essai=0
+goto montage
 :fin
 EOF
   } | sed 's/$/\r/'
@@ -416,9 +425,11 @@ boot || goto failed
 EOF
         ;;
       debian-live-iso)
+        # bits_serveur : adresse où l'outil du poste (Killbit) envoie son état,
+        # POST /api/postes/etat (bits-web, onglet « Postes »).
         cat <<EOF
 :$id
-kernel http://$PXE_IP/pxe/$id/vmlinuz initrd=initrd.img boot=live components netboot=nfs nfsroot=$PXE_IP:$PXE_NFS_MOUNT_ROOT/$id ip=dhcp
+kernel http://$PXE_IP/pxe/$id/vmlinuz initrd=initrd.img boot=live components netboot=nfs nfsroot=$PXE_IP:$PXE_NFS_MOUNT_ROOT/$id ip=dhcp bits_serveur=http://$PXE_IP
 initrd http://$PXE_IP/pxe/$id/initrd.img
 boot || goto failed
 EOF

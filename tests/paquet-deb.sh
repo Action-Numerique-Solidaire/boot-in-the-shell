@@ -172,14 +172,28 @@ if [[ -f /tmp/bits-web.deb ]]; then
 
   # Onglet « Postes » : la demande du menu, lue dans le journal nginx de /pxe/,
   # fait apparaître le poste, et l état est écrit dans /var/lib/bits-web.
+  # Les demandes du serveur lui-même (127.0.0.1 ici) sont ignorées : la ligne
+  # d un poste est ajoutée au journal, au format de nginx.
   grep -F "GET /pxe/menu.ipxe" /var/log/bits-web/pxe.log >/dev/null || fail "8 : /pxe/ absent de /var/log/bits-web/pxe.log"
-  curl -fsS http://127.0.0.1/pxe/menu.ipxe >/dev/null
+  echo "192.0.2.50 - - [$(LC_ALL=C date "+%d/%b/%Y:%H:%M:%S %z")] \"GET /pxe/menu.ipxe HTTP/1.1\" 200 7 \"-\" \"iPXE/1.21.1\"" >> /var/log/bits-web/pxe.log
+  etat_poste() { curl -fsS http://127.0.0.1/api/postes | python3 -c "import json,sys; print(*[p[\"etat\"] for p in json.load(sys.stdin)[\"connectes\"] if p[\"ip\"]==\"$1\"])"; }
   poste=""
   for _ in $(seq 30); do
-    poste=$(curl -fsS http://127.0.0.1/api/postes | python3 -c "import json,sys; print(*[p[\"etat\"] for p in json.load(sys.stdin)[\"connectes\"] if p[\"ip\"]==\"127.0.0.1\"])")
+    poste=$(etat_poste 192.0.2.50)
     [[ "$poste" == "Menu PXE" ]] && break; sleep 0.5
   done
   [[ "$poste" == "Menu PXE" ]] || { cat /tmp/web.log; fail "8 : poste non suivi (état : $poste)"; }
+  [[ -z "$(etat_poste 127.0.0.1)" ]] || fail "8 : demande du serveur lui-même prise pour un poste"
+  # État envoyé par l outil du poste (Killbit).
+  r=$(curl -s -X POST -H "X-BITS-Requete: 1" -H "Content-Type: application/json" \
+    -d "{\"machine\": \"26101303906\", \"source\": \"Killbit\", \"etat\": \"Effacement\", \"progression\": 42}" http://127.0.0.1/api/postes/etat)
+  grep -F "\"poste\"" <<<"$r" >/dev/null || fail "8 : état du poste refusé : $r"
+  curl -fsS http://127.0.0.1/api/postes | python3 -c "
+import json, sys
+p = [p for p in json.load(sys.stdin)[\"connectes\"] if p[\"machine\"] == \"26101303906\"][0]
+assert p[\"etat\"] == \"Killbit : Effacement\" and p[\"rapport\"][\"progression\"] == 42, p" || fail "8 : état du poste non enregistré"
+  r=$(curl -s -X POST -H "X-BITS-Requete: 1" -d "{\"machine\": \"a b\", \"etat\": \"x\"}" http://127.0.0.1/api/postes/etat)
+  grep -F "erreur" <<<"$r" >/dev/null || fail "8 : identifiant de machine invalide accepté"
   for _ in $(seq 20); do [[ -s /var/lib/bits-web/postes/postes.json ]] && break; sleep 0.5; done
   [[ "$(stat -c %U /var/lib/bits-web/postes/postes.json 2>/dev/null)" == bits-web ]] || fail "8 : postes.json non écrit par bits-web"
   echo "OK 8 : suivi des postes"

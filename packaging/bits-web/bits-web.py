@@ -613,36 +613,62 @@ def _evenement_http(poste, instant, chemin, libelles):
 
 def _nouveau_poste(cle, mac, ip, instant):
     return {"cle": cle, "mac": mac, "ip": ip, "nom": None, "debut": instant, "vu": instant,
-            "etat": "", "etat_depuis": instant, "image": None, "evenements": [], "connexions": []}
+            "etat": "", "etat_depuis": instant, "image": None, "evenements": [], "connexions": [],
+            "machine": None, "rapport": None}
+
+
+def _poste_de(ip, mac, instant, mac_de_ip, baux):
+    """Visite en cours du poste (créée au besoin), par MAC, sinon par adresse."""
+    connectes = _postes["connectes"]
+    mac = (mac or mac_de_ip.get(ip) or "").lower() or None
+    cle = mac or f"ip:{ip}"
+    p = connectes.get(cle)
+    if p is None:
+        # Une visite connue par son adresse seulement prend la MAC dès
+        # qu'elle apparaît.
+        p = connectes.pop(f"ip:{ip}", None) if mac else None
+        if p is None:
+            p = _nouveau_poste(cle, mac, ip, instant)
+        p["cle"], p["mac"] = cle, mac
+        connectes[cle] = p
+    p["ip"], p["vu"], p["debut"] = ip, max(p["vu"], instant), min(p["debut"], instant)
+    bail = baux.get(mac) if mac else None
+    if bail and bail[1]:
+        p["nom"] = bail[1]
+    return p
+
+
+def _mac_de_ip(voisins, baux):
+    mac_de_ip = {ip: mac for ip, (mac, _) in voisins.items() if mac}
+    for mac, (ip, _, _) in baux.items():
+        mac_de_ip.setdefault(ip, mac)
+    return mac_de_ip
+
+
+def _adresses_locales():
+    """Adresses du serveur : ses propres demandes (contrôles de la
+    publication) ne sont pas celles d'un poste."""
+    locales = {"127.0.0.1"}
+    try:
+        for a in json.loads(subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True,
+                                           text=True, timeout=5).stdout or "[]"):
+            locales.update(i["local"] for i in a.get("addr_info", []) if "local" in i)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return locales
 
 
 def _suivre_postes(lecteur, baux_vus, sondes):
     maintenant = time.time()
     voisins, baux, connexions = _voisins(), _baux(), _connexions()
     libelles = {m["id"]: m["libelle"] for m in lire_catalogue()}
-    mac_de_ip = {ip: mac for ip, (mac, _) in voisins.items() if mac}
-    for mac, (ip, _, _) in baux.items():
-        mac_de_ip.setdefault(ip, mac)
+    mac_de_ip = _mac_de_ip(voisins, baux)
+    locales = _adresses_locales()
     connectes = _postes["connectes"]
     change = False
 
     def poste_de(ip, mac, instant):
-        mac = (mac or mac_de_ip.get(ip) or "").lower() or None
-        cle = mac or f"ip:{ip}"
-        p = connectes.get(cle)
-        if p is None:
-            # Une visite connue par son adresse seulement prend la MAC dès
-            # qu'elle apparaît.
-            p = connectes.pop(f"ip:{ip}", None) if mac else None
-            if p is None:
-                p = _nouveau_poste(cle, mac, ip, instant)
-            p["cle"], p["mac"] = cle, mac
-            connectes[cle] = p
-        p["ip"], p["vu"], p["debut"] = ip, max(p["vu"], instant), min(p["debut"], instant)
-        bail = baux.get(mac) if mac else None
-        if bail and bail[1]:
-            p["nom"] = bail[1]
-        return p
+        return _poste_de(ip, mac, instant, mac_de_ip, baux)
 
     # Bail DHCP nouveau ou renouvelé : le poste vient de demander une adresse.
     # Ceux d'avant le démarrage du service sont déjà dans baux_vus.
@@ -655,7 +681,7 @@ def _suivre_postes(lecteur, baux_vus, sondes):
             change = True
     for ligne in lecteur.lignes():
         m = LOG_RE.match(ligne)
-        if not m or not m.group(4).startswith(("2", "3")):
+        if not m or not m.group(4).startswith(("2", "3")) or m.group(1) in locales:
             continue
         try:
             instant = time.mktime(time.strptime(m.group(2), "%d/%b/%Y:%H:%M:%S %z"))
@@ -720,6 +746,54 @@ def suivi_postes():
         except Exception as e:      # le suivi ne doit jamais s'arrêter
             sys.stderr.write(f"bits-web : suivi des postes : {e!r}\n")
         time.sleep(5)
+
+
+MACHINE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+
+
+def _texte(valeur, longueur):
+    if valeur is None:
+        return None
+    if not isinstance(valeur, str):
+        raise ValueError("texte attendu")
+    valeur = " ".join(valeur.split())
+    return valeur[:longueur] or None
+
+
+def signaler(ip, corps):
+    """État envoyé par l'outil qui tourne sur le poste (Killbit) :
+    POST /api/postes/etat. Le poste est reconnu par l'adresse d'où vient la
+    demande ; « machine » est l'identifiant que l'outil lui donne."""
+    machine = corps.get("machine")
+    if not isinstance(machine, str) or not MACHINE_RE.match(machine):
+        raise ValueError("« machine » : 1 à 64 lettres, chiffres, . _ : -")
+    etat = _texte(corps.get("etat"), 80)
+    if not etat:
+        raise ValueError("« etat » attendu")
+    source = _texte(corps.get("source"), 32) or "Poste"
+    message = _texte(corps.get("message"), 200)
+    progression = corps.get("progression")
+    if progression is not None and (isinstance(progression, bool) or not isinstance(progression, (int, float))
+                                    or not 0 <= progression <= 100):
+        raise ValueError("« progression » : nombre de 0 à 100")
+    resultat = corps.get("resultat")
+    if resultat not in (None, "succès", "échec"):
+        raise ValueError("« resultat » : « succès » ou « échec »")
+    maintenant = time.time()
+    with _postes_lock:
+        baux = _baux()
+        p = _poste_de(ip, None, maintenant, _mac_de_ip(_voisins(), baux), baux)
+        p["machine"] = machine
+        avant = p.get("rapport") or {}
+        p["rapport"] = {"source": source, "etat": etat, "message": message, "resultat": resultat,
+                        "progression": None if progression is None else round(float(progression), 1),
+                        "instant": maintenant}
+        # Une étape par changement d'état ou de résultat, pas par progression.
+        if (avant.get("etat"), avant.get("resultat")) != (etat, resultat):
+            texte = f"{source} : {etat}" + (f" ({resultat})" if resultat else "")
+            _evenement(p, maintenant, texte + (f" - {message}" if message and resultat else ""))
+        _ecrire_postes()
+    return p["cle"]
 
 
 def postes():
@@ -846,6 +920,14 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if code != 0:
                 return self._json(HTTPStatus.BAD_REQUEST, {"erreur": sortie})
             return self._json(HTTPStatus.OK, {"message": sortie})
+
+        if url.path == "/api/postes/etat":
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
+            try:
+                cle = signaler(ip, corps)
+            except ValueError as e:
+                return self._json(HTTPStatus.BAD_REQUEST, {"erreur": str(e)})
+            return self._json(HTTPStatus.OK, {"poste": cle})
 
         if url.path == "/api/appliquer":
             refus = lancer_publication()
