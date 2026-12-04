@@ -1,0 +1,13 @@
+# Journal des demandes /pxe/ (paquet bits-web), lu par l'onglet « Postes ».
+/var/log/bits-web/pxe.log {
+	weekly
+	rotate 4
+	compress
+	delaycompress
+	missingok
+	notifempty
+	create 0644 root root
+	postrotate
+		invoke-rc.d nginx rotate >/dev/null 2>&1 || true
+	endscript
+}

@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boot in the Shell</title>
+<style>
+  /* Aucune ressource externe : l'interface doit fonctionner sur un réseau
+     d'atelier sans accès à internet. */
+  :root {
+    --fond: #f6f7f9; --carte: #ffffff; --texte: #1d2330; --discret: #5c6577;
+    --bord: #dde1e8; --accent: #1f6feb; --accent-texte: #ffffff;
+    --ok: #1a7f37; --ok-fond: #e6f4ea; --alerte: #9a6700; --alerte-fond: #fff5d6;
+    --erreur: #c62828; --erreur-fond: #fdecea; --neutre-fond: #eef0f4;
+    --code-fond: #11161f; --code-texte: #d6dde8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fond: #0f131a; --carte: #171c25; --texte: #e3e8ef; --discret: #9aa4b5;
+      --bord: #2a3140; --accent: #4c8dff; --accent-texte: #0b1220;
+      --ok: #4ac26b; --ok-fond: #13291b; --alerte: #e3b341; --alerte-fond: #2b2411;
+      --erreur: #ff6b6b; --erreur-fond: #2e1517; --neutre-fond: #212835;
+      --code-fond: #0a0d12; --code-texte: #c9d3e0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--fond); color: var(--texte);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .serveur { color: var(--discret); font-size: 14px; }
+  .serveur code { color: var(--texte); }
+  .bandeau {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between;
+    background: var(--carte); border: 1px solid var(--bord); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .bandeau .statut { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .bandeau .message { color: var(--discret); font-size: 13px; overflow-wrap: anywhere; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--bord); background: var(--carte);
+    color: var(--texte); padding: 8px 14px; cursor: pointer;
+  }
+  button.primaire { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .medias { display: grid; gap: 10px; }
+  .media {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center;
+    background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 14px 16px;
+  }
+  .media .nom { font-weight: 600; }
+  .media .details { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+                    color: var(--discret); font-size: 13px; }
+  .media .actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+                    margin-top: 6px; font-size: 13px; }
+  .media .actions button { padding: 4px 10px; font-size: 13px; }
+  .media .actions a { color: var(--accent); }
+  .lien-ms { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--discret); }
+  .lien-ms input { font: inherit; color: var(--texte); background: var(--carte);
+    border: 1px solid var(--bord); border-radius: 6px; padding: 4px 8px; }
+  .lien-ms input { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  .lien-ms a { color: var(--accent); }
+  .lien-ms ol { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+  .lien-ms strong { color: var(--texte); }
+  .pastille { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+              background: var(--neutre-fond); color: var(--discret); }
+  .pastille.publie { background: var(--ok-fond); color: var(--ok); }
+  .pastille.attente { background: var(--alerte-fond); color: var(--alerte); }
+  .pastille.ecarte { background: var(--erreur-fond); color: var(--erreur); }
+  .interrupteur { grid-column: 2; grid-row: 1 / span 2; position: relative; width: 46px; height: 26px; }
+  .interrupteur input { opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; position: absolute; z-index: 1; }
+  .interrupteur input:disabled { cursor: not-allowed; }
+  .interrupteur span { position: absolute; inset: 0; border-radius: 999px; background: var(--bord); transition: background .15s; }
+  .interrupteur span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+  .interrupteur input:checked + span { background: var(--accent); }
+  .interrupteur input:checked + span::after { transform: translateX(20px); }
+  .interrupteur input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .interrupteur input:disabled + span { opacity: .5; }
+  .rond { width: 10px; height: 10px; border-radius: 50%; background: var(--discret); flex: none; }
+  .rond.ok { background: var(--ok); } .rond.alerte { background: var(--alerte); } .rond.erreur { background: var(--erreur); }
+  .rond.actif { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  details { margin-top: 16px; background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; }
+  summary { padding: 12px 16px; cursor: pointer; font-weight: 600; }
+  pre {
+    margin: 0; padding: 12px 16px; max-height: 420px; overflow: auto; background: var(--code-fond);
+    color: var(--code-texte); border-radius: 0 0 10px 10px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .onglets { display: flex; gap: 4px; border-bottom: 1px solid var(--bord); margin: 4px 0 16px; }
+  .onglets button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+                    padding: 8px 12px; color: var(--discret); }
+  .onglets button[aria-selected="true"] { color: var(--texte); border-bottom-color: var(--accent); font-weight: 600; }
+  .onglets .compte { font-weight: 400; color: var(--discret); }
+  .postes { display: grid; gap: 10px; }
+  .poste { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 12px 16px; }
+  .poste .ligne { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+  .poste .nom { font-weight: 600; }
+  .poste .ident { color: var(--discret); font-size: 13px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .poste .etat { margin-top: 4px; display: flex; align-items: center; gap: 8px; }
+  .poste .depuis { color: var(--discret); font-size: 13px; }
+  .poste details { margin: 8px 0 0; border: 0; background: none; }
+  .poste summary { padding: 0; font-weight: 400; font-size: 13px; color: var(--accent); }
+  .poste ol { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 13px; display: grid; gap: 2px; }
+  .poste ol time { color: var(--discret); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  .poste .rapport { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--discret); }
+  .poste progress { width: 160px; height: 8px; accent-color: var(--accent); }
+  .vide { color: var(--discret); font-size: 14px; padding: 8px 2px; }
+  .tableau { width: 100%; overflow-x: auto; background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+  th { color: var(--discret); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td .ident { color: var(--discret); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  .erreur-globale { color: var(--erreur); margin: 8px 0 0; font-size: 14px; }
+  .aide { color: var(--discret); font-size: 13px; margin: 18px 2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Boot in the Shell</h1>
+    <div class="serveur" id="serveur">…</div>
+  </header>
+
+  <section class="bandeau" aria-live="polite">
+    <div class="statut"><span class="rond" id="rond"></span>
+      <div><div id="statut">Chargement…</div><div class="message" id="message"></div></div>
+    </div>
+    <button class="primaire" id="appliquer" disabled>Appliquer au PXE</button>
+  </section>
+
+  <nav class="onglets" role="tablist">
+    <button role="tab" id="onglet-images" aria-controls="panneau-images" aria-selected="true">Images</button>
+    <button role="tab" id="onglet-postes" aria-controls="panneau-postes" aria-selected="false">Postes <span class="compte" id="compte-postes"></span></button>
+    <button role="tab" id="onglet-historique" aria-controls="panneau-historique" aria-selected="false">Historique <span class="compte" id="compte-historique"></span></button>
+  </nav>
+  <p class="erreur-globale" id="erreur" role="alert"></p>
+
+  <div role="tabpanel" id="panneau-postes" aria-labelledby="onglet-postes" hidden>
+    <section class="postes" id="postes" aria-live="polite"></section>
+    <p class="aide">Un poste apparaît quand il prend une adresse au serveur ou demande le menu PXE.
+      Son état vient de ce que le serveur voit : menu, image démarrée, racine NFS montée (système en
+      marche), support Windows lu sur le partage. Ce qui se passe dans le système démarré n'est visible
+      que si l'outil du poste l'envoie au serveur (Killbit : identifiant de la machine, étape, avancement). Un poste qui ne répond plus depuis
+      <span id="absence">3 min</span> passe dans l'historique ; un redémarrage plus court reste dans la même visite.</p>
+  </div>
+
+  <div role="tabpanel" id="panneau-historique" aria-labelledby="onglet-historique" hidden>
+    <div class="tableau" id="historique"></div>
+    <p class="aide">Les 300 dernières visites. Chaque ligne va de la première demande du poste à la
+      dernière fois qu'il a répondu.</p>
+  </div>
+
+  <div role="tabpanel" id="panneau-images" aria-labelledby="onglet-images">
+  <section class="medias" id="medias" aria-label="Images proposées par le serveur PXE"></section>
+
+  <details id="volet-journal">
+    <summary>Journal <span class="serveur" id="journal-nom"></span></summary>
+    <pre id="journal">Aucun journal pour le moment.</pre>
+  </details>
+
+  <p class="aide">« Télécharger » récupère et vérifie une image sur le serveur sans changer le menu de
+    démarrage réseau : pratique pour préparer à l'avance une image de plusieurs gigaoctets.
+    Activer une image puis « Appliquer au PXE » : elle est téléchargée si besoin, vérifiée, puis
+    ajoutée au menu. Désactivée, elle en est retirée ; le fichier téléchargé est conservé.
+    Le menu n'a pas de choix par défaut : un poste démarré sur le réseau attend qu'on choisisse.<br>
+    Pour une image téléchargée, le serveur vérifie s'il en existe une version plus récente
+    (Killbit en publie une à chaque construction) : « Mettre à jour » la télécharge, la vérifie et,
+    si l'image est servie, la publie aussitôt.<br>
+    Windows : Microsoft ne publie que des liens valables 24 h et refuse de les fournir au serveur.
+    Le lien est obtenu dans un navigateur puis collé dans la carte Windows (étapes affichées dans
+    la carte). L'ISO est vérifiée avec l'empreinte publiée sur la page de Microsoft.</p>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const ENTETES = { "Content-Type": "application/json", "X-BITS-Requete": "1" };
+let dernierEtat = null, journalPos = 0, journalNom = null, journalTexte = "";
+// Dernière version disponible en amont, par image téléchargée : { id: réponse de /version }.
+const versions = {}, versionsEnCours = new Set();
+// Images Microsoft : lien et empreinte collés, par image. Gardés ici parce
+// que la liste est reconstruite à chaque rafraîchissement.
+const collages = {};
+
+function octets(n) {
+  if (n == null) return "";
+  const u = ["o", "Ko", "Mo", "Go", "To"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1).replace(".", ",") : n) + " " + u[i];
+}
+
+const PASTILLES = {
+  "publié": ["publie", "Publiée"], "à publier": ["attente", "À publier"],
+  "à retirer": ["attente", "À retirer"], "écarté": ["ecarte", "Écartée"], "inactif": ["", "Inactive"],
+};
+const TYPES = { "casper-iso": "Ubuntu / Casper", "debian-live-iso": "Debian live",
+                "clonezilla-zip": "Clonezilla", "windows-iso": "Windows" };
+
+function rendreMedias(etat) {
+  const enCours = etat.publication.en_cours;
+  const op = etat.publication.operation;
+  const conteneur = $("medias");
+  // Saisie en cours dans un champ (lien collé) : on ne reconstruit pas la
+  // liste sous les doigts de l'utilisateur.
+  const actif = document.activeElement;
+  if (actif && conteneur.contains(actif) && (actif.tagName === "INPUT" || actif.tagName === "SELECT") && actif.type !== "checkbox") return;
+  conteneur.replaceChildren();
+  for (const m of etat.medias) {
+    const carte = document.createElement("article");
+    carte.className = "media";
+    const nom = document.createElement("div");
+    nom.className = "nom"; nom.textContent = m.libelle;
+    const details = document.createElement("div");
+    details.className = "details";
+    const [classe, texte] = PASTILLES[m.etat] || ["", m.etat];
+    const pastille = document.createElement("span");
+    pastille.className = "pastille " + classe; pastille.textContent = texte;
+    details.append(pastille);
+    const infos = [TYPES[m.type] || m.type];
+    if (m.en_telechargement != null) infos.push("téléchargement : " + octets(m.en_telechargement));
+    else if (m.telecharge != null) infos.push("téléchargée : " + octets(m.telecharge));
+    if (!m.disponible) infos.push("URL à renseigner dans le catalogue");
+    const v = versions[m.id];
+    const nouvelle = v && v.a_jour === false && m.en_telechargement == null;
+    const aRepublier = versionARepublier(m);
+    if (nouvelle) details.append(pastilleTexte("attente", "Nouvelle version disponible" + (v.etiquette ? " : " + v.etiquette : "")));
+    else if (aRepublier) details.append(pastilleTexte("attente", "Nouvelle version à publier"));
+    if (m.telecharge != null && v) {
+      if (v.a_jour === true) infos.push(v.flottante ? "dernière version" + (v.etiquette ? " (" + v.etiquette + ")" : "") : "version du catalogue");
+      else if (v.erreur) infos.push("dernière version : vérification impossible");
+    }
+    for (const t of infos) { const s = document.createElement("span"); s.textContent = t; details.append(s); }
+
+    const inter = document.createElement("label");
+    inter.className = "interrupteur";
+    const caseAc = document.createElement("input");
+    caseAc.type = "checkbox"; caseAc.checked = m.active;
+    caseAc.disabled = enCours || !m.disponible;
+    caseAc.setAttribute("aria-label", (m.active ? "Désactiver " : "Activer ") + m.libelle);
+    caseAc.addEventListener("change", () => basculer(m.id, caseAc.checked, caseAc));
+    inter.append(caseAc, document.createElement("span"));
+    carte.append(nom, inter, details);
+
+    // Télécharger sans publier, ou récupérer le fichier déjà téléchargé.
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    if (m.telecharge != null) {
+      const lien = document.createElement("a");
+      lien.href = "/telechargements/" + encodeURIComponent(m.fichier);
+      lien.setAttribute("download", m.fichier);
+      lien.textContent = "Récupérer le fichier (" + octets(m.telecharge) + ")";
+      if (nouvelle) {
+        // Image déjà servie : la nouvelle version est publiée dans la foulée.
+        const servie = m.etat === "publié";
+        const maj = document.createElement("button");
+        maj.textContent = servie ? "Mettre à jour (télécharger et publier)" : "Télécharger la dernière version";
+        maj.disabled = enCours;
+        maj.title = "Dernière version vérifiée le " + v.verifie_le;
+        maj.setAttribute("aria-label", maj.textContent + " : " + m.libelle);
+        maj.addEventListener("click", () => telecharger(m.id, maj, servie));
+        actions.append(maj);
+      }
+      actions.append(lien);
+      if (m.version) {
+        const verif = document.createElement("button");
+        verif.textContent = versionsEnCours.has(m.id) ? "Vérification…" : "Vérifier les mises à jour";
+        verif.disabled = versionsEnCours.has(m.id);
+        verif.setAttribute("aria-label", "Vérifier s'il existe une nouvelle version de " + m.libelle);
+        verif.addEventListener("click", () => verifierVersion(m.id, true));
+        actions.append(verif);
+      }
+    } else if (m.disponible) {
+      const bouton = document.createElement("button");
+      const enCoursIci = op && op.type === "téléchargement" && op.id === m.id;
+      bouton.textContent = enCoursIci ? "Téléchargement…" : "Télécharger";
+      bouton.disabled = enCours;
+      bouton.title = "Récupérer et vérifier l'image sur le serveur, sans changer le menu PXE";
+      bouton.setAttribute("aria-label", "Télécharger " + m.libelle + " sur le serveur, sans publier");
+      bouton.addEventListener("click", () => telecharger(m.id, bouton));
+      actions.append(bouton);
+    }
+    if (actions.childElementCount) carte.append(actions);
+    if (m.microsoft && m.disponible) carte.append(blocLienMicrosoft(m));
+    conteneur.append(carte);
+  }
+}
+
+// Image Microsoft : Microsoft refuse de fournir un lien au serveur. Le lien
+// (valable 24 h) est obtenu dans un navigateur et collé ici ; les boutons
+// « Télécharger » l'envoient avec la demande.
+function blocLienMicrosoft(m) {
+  const s = collages[m.id] || (collages[m.id] = { lien: "", empreinte: "" });
+  const bloc = document.createElement("div");
+  bloc.className = "lien-ms";
+  const titre = document.createElement("strong");
+  titre.textContent = "Obtenir le lien de téléchargement";
+  const page = document.createElement("a");
+  page.href = m.page; page.target = "_blank"; page.rel = "noopener noreferrer";
+  page.textContent = "page de téléchargement de Microsoft";
+  const etapes = document.createElement("ol");
+  for (const contenu of [
+    ["Ouvrir la ", page, " dans un navigateur (sur n'importe quel ordinateur)."],
+    ["Section « Télécharger l'image disque (ISO) » : choisir l'édition proposée, puis « Télécharger maintenant »."],
+    ["Choisir la langue « " + (m.langue || "Français") + " », puis « Confirmer »."],
+    ["Faire un clic droit sur le bouton « 64-bit Download », puis « Copier l'adresse du lien ». " +
+     "Ne pas cliquer dessus : le navigateur téléchargerait l'ISO lui-même."],
+    ["Coller le lien ci-dessous, puis « Télécharger ». Le lien est valable 24 h."],
+  ]) { const li = document.createElement("li"); li.append(...contenu); etapes.append(li); }
+  const lien = document.createElement("input");
+  lien.type = "url"; lien.placeholder = "https://software.download.prss.microsoft.com/…"; lien.value = s.lien;
+  lien.setAttribute("aria-label", "Lien de téléchargement Microsoft pour " + m.libelle);
+  lien.addEventListener("input", () => { s.lien = lien.value.trim(); });
+  const sha = document.createElement("input");
+  sha.placeholder = "Empreinte SHA-256 (facultative : lue sur la même page par le serveur)"; sha.value = s.empreinte;
+  sha.setAttribute("aria-label", "Empreinte SHA-256 de l'ISO (facultative)");
+  sha.addEventListener("input", () => { s.empreinte = sha.value.trim(); });
+  bloc.append(titre, etapes, lien, sha);
+  // Téléchargé et à jour : aucun bouton ne s'affiche plus haut, on en offre un ici.
+  const v = versions[m.id];
+  if (m.telecharge != null && !(v && v.a_jour === false)) {
+    const b = document.createElement("button");
+    b.textContent = "Retélécharger avec ce lien";
+    b.disabled = dernierEtat.publication.en_cours;
+    b.addEventListener("click", () => telecharger(m.id, b, m.etat === "publié"));
+    const ligne = document.createElement("div"); ligne.append(b); bloc.append(ligne);
+  }
+  return bloc;
+}
+
+function pastilleTexte(classe, texte) {
+  const p = document.createElement("span");
+  p.className = "pastille " + classe; p.textContent = texte;
+  return p;
+}
+
+// Servie par le PXE, mais une version plus récente est déjà téléchargée.
+function versionARepublier(m) {
+  return m.etat === "publié" && m.version && m.version_publiee && m.version !== m.version_publiee;
+}
+
+async function verifierVersion(id, forcer) {
+  if (versionsEnCours.has(id)) return;
+  versionsEnCours.add(id);
+  if (forcer && dernierEtat) rendreMedias(dernierEtat);
+  try {
+    const r = await fetch("/api/media/" + encodeURIComponent(id) + "/version" + (forcer ? "?forcer=1" : ""), { cache: "no-store" });
+    versions[id] = await r.json();
+  } catch (e) {
+    versions[id] = { a_jour: null, erreur: e.message, locale: null };
+  }
+  versionsEnCours.delete(id);
+  if (dernierEtat) rendreMedias(dernierEtat);
+}
+
+// Une vérification par image téléchargée au chargement de la page, puis après
+// chaque nouveau téléchargement (empreinte locale changée).
+function verifierVersions(etat) {
+  if (etat.publication.en_cours) return;
+  for (const m of etat.medias) {
+    if (m.version && m.disponible && (!versions[m.id] || versions[m.id].locale !== m.version)) verifierVersion(m.id, false);
+  }
+}
+
+function rendre(etat) {
+  dernierEtat = etat;
+  const s = etat.serveur;
+  $("serveur").innerHTML = "";
+  const parts = [];
+  const pg = s.passerelle;
+  if (pg) {
+    const a = pg.amont;
+    parts.push(["Internet par ", a.interface || "aucune route",
+                (a.wifi ? " (Wi-Fi" + (a.ssid ? " « " + a.ssid + " »" : "") + ")" : "") + (a.ip ? " " + a.ip : "")]);
+    parts.push(["Réseau PXE ", (s.adresse || s.ip || "?"), " sur " + (s.interface || "?") + ", " + pg.baux + " poste(s)"]);
+  } else if (s.ip) parts.push(["PXE sur ", s.ip, " (" + (s.interface || "?") + ")"]);
+  if (s.libre != null) parts.push(["", octets(s.libre), " libres"]);
+  parts.forEach(([a, code, b], i) => {
+    if (i) $("serveur").append(" · ");
+    const c = document.createElement("code"); c.textContent = code;
+    $("serveur").append(a, c, b);
+  });
+
+  const p = etat.publication, d = p.derniere;
+  const aPublier = etat.medias.some((m) => m.etat === "à publier" || m.etat === "à retirer" || versionARepublier(m));
+  let rond = "", statut, message = "";
+  if (s.passerelle && s.passerelle.dhcp_refuse) {
+    rond = "erreur"; statut = "DHCP arrêté : un autre serveur DHCP répond sur le réseau PXE";
+    message = "Serveur(s) : " + s.passerelle.dhcp_refuse + ". Le port " + (s.interface || "") +
+              " doit être relié au switch du réseau PXE, pas à la box ni au routeur Wi-Fi.";
+  } else if (p.en_cours) {
+    rond = "actif";
+    const op = p.operation || {};
+    const cible = etat.medias.find((m) => m.id === op.id);
+    statut = op.type === "téléchargement"
+      ? "Téléchargement de " + (cible ? cible.libelle : op.id) + " (sans publication)…"
+      : "Publication en cours…";
+    const enTelech = etat.medias.find((m) => m.en_telechargement != null);
+    if (enTelech) message = enTelech.libelle + " : " + octets(enTelech.en_telechargement) + " téléchargés";
+  } else if (aPublier) {
+    rond = "alerte"; statut = "Changements à appliquer";
+    message = "Les images marquées « À publier », « À retirer » ou « Nouvelle version à publier » attendent une publication.";
+  } else if (!d) {
+    statut = "Aucune publication encore"; message = "Activer une image puis « Appliquer ».";
+  } else if (d.resultat === "réussie") {
+    rond = "ok"; statut = "Serveur PXE à jour"; message = "Dernière publication : " + d.date;
+  } else if (d.resultat === "partielle") {
+    rond = "alerte"; statut = "Publié, avec des images écartées"; message = d.message;
+  } else {
+    rond = "erreur"; statut = "Dernière publication : " + d.resultat; message = d.message;
+  }
+  $("rond").className = "rond " + rond;
+  $("statut").textContent = statut;
+  $("message").textContent = message;
+  $("appliquer").disabled = p.en_cours;
+  $("appliquer").textContent = p.en_cours ? "Opération en cours…" : "Appliquer au PXE";
+  rendreMedias(etat);
+  verifierVersions(etat);
+}
+
+// curl réécrit sa ligne de progression avec \r : on ne garde que le dernier état.
+function nettoyer(texte) {
+  return texte.split("\n").map((l) => { const i = l.lastIndexOf("\r"); return i >= 0 ? l.slice(i + 1) : l; }).join("\n");
+}
+
+async function lireJournal() {
+  const r = await fetch("/api/journal?depuis=" + journalPos, { cache: "no-store" });
+  const j = await r.json();
+  if (!j.fichier) return;
+  if (j.fichier !== journalNom || j.depuis < journalPos) { journalTexte = ""; journalNom = j.fichier; }
+  journalTexte += j.texte; journalPos = j.fin;
+  if (journalTexte.length > 400000) journalTexte = journalTexte.slice(-300000);
+  const pre = $("journal");
+  const enBas = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  pre.textContent = nettoyer(journalTexte) || "(vide)";
+  $("journal-nom").textContent = "— " + journalNom;
+  if (enBas) pre.scrollTop = pre.scrollHeight;
+}
+
+async function rafraichir() {
+  try {
+    const r = await fetch("/api/etat", { cache: "no-store" });
+    rendre(await r.json());
+    await lireJournal();
+    await lirePostes();
+    $("erreur").textContent = "";
+  } catch (e) {
+    $("erreur").textContent = "Serveur injoignable : " + e.message;
+  }
+  setTimeout(rafraichir, dernierEtat && dernierEtat.publication.en_cours ? 1500 : 8000);
+}
+
+async function poster(url, corps) {
+  const r = await fetch(url, { method: "POST", headers: ENTETES, body: JSON.stringify(corps || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erreur || r.statusText);
+  return j;
+}
+
+async function basculer(id, active, caseAc) {
+  caseAc.disabled = true;
+  try { await poster("/api/media/" + encodeURIComponent(id), { active }); $("erreur").textContent = ""; }
+  catch (e) { $("erreur").textContent = e.message; caseAc.checked = !active; }
+  const r = await fetch("/api/etat", { cache: "no-store" }); rendre(await r.json());
+}
+
+async function telecharger(id, bouton, publier) {
+  const corps = { publier: !!publier };
+  const s = collages[id];
+  if (s) {
+    if (!s.lien) { $("erreur").textContent = "Coller d'abord le lien de téléchargement Microsoft (étapes dans la carte Windows)."; return; }
+    corps.lien = s.lien;
+    if (s.empreinte) corps.empreinte = s.empreinte;
+  }
+  bouton.disabled = true;
+  try {
+    await poster("/api/media/" + encodeURIComponent(id) + "/telecharger", corps);
+    journalPos = 0; journalTexte = ""; journalNom = null;
+    $("volet-journal").open = true;
+    $("erreur").textContent = "";
+  } catch (e) { $("erreur").textContent = e.message; }
+  const r = await fetch("/api/etat", { cache: "no-store" }); rendre(await r.json());
+}
+
+$("appliquer").addEventListener("click", async () => {
+  $("appliquer").disabled = true;
+  try {
+    await poster("/api/appliquer");
+    journalPos = 0; journalTexte = ""; journalNom = null;
+    $("volet-journal").open = true;
+    $("erreur").textContent = "";
+  } catch (e) { $("erreur").textContent = e.message; }
+  const r = await fetch("/api/etat", { cache: "no-store" }); rendre(await r.json());
+});
+
+// --- postes ---------------------------------------------------------------------
+let ongletActif = "images";
+try { ongletActif = localStorage.getItem("bits-onglet") || "images"; } catch (e) {}
+
+function montrerOnglet(nom) {
+  ongletActif = nom;
+  for (const o of ["images", "postes", "historique"]) {
+    $("onglet-" + o).setAttribute("aria-selected", String(o === nom));
+    $("panneau-" + o).hidden = o !== nom;
+  }
+  try { localStorage.setItem("bits-onglet", nom); } catch (e) {}
+}
+for (const o of ["images", "postes", "historique"]) $("onglet-" + o).addEventListener("click", () => montrerOnglet(o));
+montrerOnglet(ongletActif);
+
+function heure(t) {
+  const d = new Date(t * 1000), auj = new Date();
+  const h = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === auj.toDateString() ? h : d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + h;
+}
+function duree(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s + " s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + " min";
+  return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0");
+}
+function rondEtat(etat, rapport) {
+  if (rapport && rapport.resultat) return rapport.resultat === "succès" ? "ok" : "erreur";
+  if (rapport || /racine NFS montée|lecture du support/.test(etat)) return "actif";
+  if (/^Démarrage|WinPE/.test(etat)) return "alerte";
+  return "ok";
+}
+function identite(p) {
+  return [p.machine ? "machine " + p.machine : null, p.nom ? p.ip : null, p.mac].filter(Boolean).join(" · ");
+}
+function texteEl(tag, classe, texte) {
+  const e = document.createElement(tag); if (classe) e.className = classe; e.textContent = texte; return e;
+}
+
+function rendrePostes(d) {
+  $("compte-postes").textContent = d.connectes.length ? "(" + d.connectes.length + ")" : "";
+  $("compte-historique").textContent = d.historique.length ? "(" + d.historique.length + ")" : "";
+  $("absence").textContent = duree(d.absence);
+  const liste = $("postes");
+  // Liste d'événements dépliée : on la garde dépliée après le rafraîchissement.
+  const ouverts = new Set([...liste.querySelectorAll("details[open]")].map((e) => e.dataset.cle));
+  liste.replaceChildren();
+  if (!d.connectes.length) liste.append(texteEl("p", "vide", "Aucun poste sur le réseau PXE pour le moment."));
+  for (const p of d.connectes) {
+    const carte = document.createElement("article");
+    carte.className = "poste";
+    const ligne = document.createElement("div"); ligne.className = "ligne";
+    ligne.append(texteEl("span", "nom", p.nom || p.ip), texteEl("span", "ident", identite(p)),
+                 texteEl("span", "depuis", "arrivé à " + heure(p.debut)));
+    const etat = document.createElement("div"); etat.className = "etat";
+    const rond = document.createElement("span"); rond.className = "rond " + rondEtat(p.etat, p.rapport);
+    etat.append(rond, texteEl("span", "", p.etat || "En attente"), texteEl("span", "depuis", "depuis " + duree(d.maintenant - p.etat_depuis)));
+    const silence = d.maintenant - p.vu;
+    if (silence > 30) etat.append(texteEl("span", "pastille attente", "ne répond pas depuis " + duree(silence)));
+    // Dernier état envoyé par l'outil du poste (Killbit) : avancement et message.
+    const rap = p.rapport;
+    const rapport = document.createElement("div"); rapport.className = "rapport";
+    if (rap && rap.progression != null) {
+      const barre = document.createElement("progress"); barre.max = 100; barre.value = rap.progression;
+      rapport.append(barre, texteEl("span", "", String(rap.progression).replace(".", ",") + " %"));
+    }
+    if (rap && rap.message) rapport.append(texteEl("span", "", rap.message));
+    if (rap) rapport.append(texteEl("span", "", "reçu il y a " + duree(d.maintenant - rap.instant)));
+    const det = document.createElement("details"); det.dataset.cle = p.cle; det.open = ouverts.has(p.cle);
+    det.append(texteEl("summary", "", "Étapes (" + p.evenements.length + ")"));
+    const ol = document.createElement("ol");
+    for (const [t, texte] of p.evenements) {
+      const li = document.createElement("li"); li.append(texteEl("time", "", heure(t)), texte); ol.append(li);
+    }
+    det.append(ol);
+    carte.append(ligne, etat);
+    if (rap) carte.append(rapport);
+    carte.append(det);
+    liste.append(carte);
+  }
+
+  const zone = $("historique");
+  zone.replaceChildren();
+  if (!d.historique.length) { zone.append(texteEl("p", "vide", "Aucune visite terminée.")); zone.style.padding = "4px 12px"; return; }
+  zone.style.padding = "";
+  const table = document.createElement("table");
+  const tete = document.createElement("tr");
+  for (const t of ["Arrivée", "Durée", "Poste", "Dernier état", "Étapes"]) tete.append(texteEl("th", "", t));
+  table.append(tete);
+  for (const p of d.historique) {
+    const tr = document.createElement("tr");
+    const poste = document.createElement("td");
+    poste.append(p.nom || p.ip, document.createElement("br"), texteEl("span", "ident", identite(p)));
+    const etapes = document.createElement("td");
+    const det = document.createElement("details"); det.style.margin = "0"; det.style.border = "0"; det.style.background = "none";
+    const som = texteEl("summary", "", String(p.evenements.length)); som.style.padding = "0"; som.style.fontWeight = "400";
+    const ol = document.createElement("ol"); ol.style.margin = "4px 0 0"; ol.style.paddingLeft = "16px";
+    for (const [t, texte] of p.evenements) ol.append(texteEl("li", "", heure(t) + "  " + texte));
+    det.append(som, ol); etapes.append(det);
+    tr.append(texteEl("td", "num", heure(p.debut)), texteEl("td", "num", duree((p.fin || p.vu) - p.debut)),
+              poste, texteEl("td", "", p.etat || "—"), etapes);
+    table.append(tr);
+  }
+  zone.append(table);
+}
+
+async function lirePostes() {
+  const r = await fetch("/api/postes", { cache: "no-store" });
+  if (r.ok) rendrePostes(await r.json());
+}
+
+rafraichir();
+</script>
+</body>
+</html>
