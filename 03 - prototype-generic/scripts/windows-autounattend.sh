@@ -2,17 +2,20 @@
 # Fichier de réponses de l'installation automatique de Windows 11
 # (autounattend.xml), écrit sur la sortie standard.
 #
-#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>]
+#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>] [famille|pro]
 #
 # efi ou pcbios : valeur de ${platform} dans iPXE ; seul le partitionnement
 # change (GPT pour l'UEFI, MBR pour le BIOS).
+# famille (par défaut) ou pro : édition installée. Les deux sont dans le même
+# install.wim de l'ISO de Microsoft.
 #
 # Ce que fait l'installation, sans aucune question :
 #   - français partout : installation, Windows, clavier AZERTY, fuseau horaire
 #     de Paris ;
 #   - efface le disque 0 et le repartitionne ;
-#   - Windows 11 Famille (clé générique publique de Microsoft : installe sans
-#     activer ; l'activation se fait seule si la carte mère porte une licence) ;
+#   - Windows 11 Famille ou Professionnel (clé générique publique de
+#     Microsoft : installe sans activer ; l'activation se fait seule si la
+#     carte mère porte une licence de la même édition) ;
 #   - contrôles TPM 2.0, Secure Boot, processeur et mémoire désactivés par
 #     install.bat (HKLM\SYSTEM\Setup\LabConfig, dans WinPE) ;
 #   - compte local « Utilisateur », administrateur, sans mot de passe ; aucun
@@ -24,12 +27,16 @@ set -Eeuo pipefail
 
 plateforme="${1:-}"
 prefixe="${2:-ANS}"
-[[ "$plateforme" == efi || "$plateforme" == pcbios ]] || { echo "usage : $0 <efi|pcbios> [<préfixe>]" >&2; exit 2; }
+edition="${3:-famille}"
+[[ "$plateforme" == efi || "$plateforme" == pcbios ]] || { echo "usage : $0 <efi|pcbios> [<préfixe>] [famille|pro]" >&2; exit 2; }
 [[ "$prefixe" =~ ^[A-Za-z0-9]{1,6}$ ]] || { echo "préfixe : 1 à 6 lettres ou chiffres" >&2; exit 2; }
 
 # Nom de l'image dans install.wim (wiminfo) et clé générique de cette édition.
-IMAGE="Windows 11 Home"
-CLE="YTMG3-N6DKC-DKB77-7M9GH-8HVX7"
+case "$edition" in
+  famille) IMAGE="Windows 11 Home"; CLE="YTMG3-N6DKC-DKB77-7M9GH-8HVX7" ;;
+  pro)     IMAGE="Windows 11 Pro";  CLE="VK7JG-NPHTM-C97JM-9MPGT-3V66T" ;;
+  *) echo "édition : famille ou pro" >&2; exit 2 ;;
+esac
 
 if [[ "$plateforme" == efi ]]; then
   partitions='<CreatePartitions>

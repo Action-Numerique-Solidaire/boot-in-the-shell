@@ -89,7 +89,8 @@ Boot in the Shell - 192.168.42.1
 ---------------- Systèmes et outils ----------------
 Killbit - effacement sécurisé
 Windows 11 - installation (guidée)
-Windows 11 - installation automatique - EFFACE LE DISQUE
+Windows 11 - installation automatique Famille - EFFACE LE DISQUE
+Windows 11 - installation automatique Pro - EFFACE LE DISQUE
 ----------------------------------------------------
 Démarrer sur le disque local
 Console iPXE
@@ -156,14 +157,15 @@ Le menu propose deux entrées :
 | Entrée | Déroulement |
 |---|---|
 | **installation (guidée)** | le programme d'installation de Windows pose ses questions habituelles |
-| **installation automatique - EFFACE LE DISQUE** | aucune question, jusqu'au bureau |
+| **installation automatique Famille - EFFACE LE DISQUE** | aucune question, jusqu'au bureau, Windows 11 Famille |
+| **installation automatique Pro - EFFACE LE DISQUE** | la même, Windows 11 Professionnel |
 
 L'installation automatique :
 
 - efface le disque 0 sans confirmation et le partitionne en GPT (UEFI) ou en
   MBR (BIOS), selon le mode de démarrage du poste ;
-- installe Windows 11 Famille en français, clavier AZERTY, fuseau horaire de
-  Paris ;
+- installe Windows 11 Famille ou Professionnel, selon l'entrée choisie, en
+  français, clavier AZERTY, fuseau horaire de Paris ;
 - désactive les contrôles TPM 2.0, Secure Boot, processeur, mémoire et
   stockage ;
 - crée un compte local « Utilisateur », administrateur, sans mot de passe ;
@@ -172,7 +174,13 @@ L'installation automatique :
 - nomme le PC `ANS-<numéro de série>` (15 caractères au plus) ; si le numéro
   de série est vide ou générique, Windows garde un nom aléatoire.
 
-Windows s'active seul si le PC porte une licence d'origine.
+Windows s'active seul si le PC porte une licence d'origine **de la même
+édition** : choisir l'entrée Pro pour un PC vendu avec Windows Pro (la plupart
+des PC professionnels : Latitude, OptiPlex, ThinkPad, EliteBook…), Famille
+pour un PC vendu avec Windows Famille. L'édition d'origine figure en général
+sur l'étiquette du PC ou dans la fiche du numéro de série chez le fabricant.
+Les deux éditions viennent de la même ISO de Microsoft : il n'y a rien de plus
+à télécharger.
 
 <p align="center"><img src="docs/schemas/windows-auto.svg" width="720" alt="Installation automatique de Windows : WinPE chargé en HTTP, contournement TPM, setup.exe lu sur le partage Samba avec autounattend.xml"></p>
 

@@ -9,7 +9,7 @@ af3576898049229176493036b8f151c0e0cdb67781f8a5ea3981cc9fa61c1877  ./scripts/20-p
 77bca56091bd69866f86960bf5ec9312c4f0eb7b9530fb7a26ee5db82eff608d  ./scripts/30-configure-network.sh
 5aca209bd116689c57042a9069a5e26105610dcb27ad9530364ea56fb5fb777d  ./scripts/40-download-media.sh
 e276f24d95cf07de77c8d9a52c8f179aa3cd6e1cb4e66e1c3176b39e56f56572  ./scripts/50-build-ipxe.sh
-78c83219c00c1eda22a1cf625df4e3335a1d2be2ff4705621136de333d337253  ./scripts/60-publish-media.sh
+e7a9073deb174fdf64d172f1d2e18bda6651b7bc392e4e1203c293fcb9f81ea2  ./scripts/60-publish-media.sh
 11d12ed24e382947f95237742e6ca36065d8b5098b01f0b6b4fe59f337200d3c  ./scripts/70-enable-and-validate.sh
 9e72ba64c6869605dbd538be3f82c80031184f0fcde590c90108e644d80c76f9  ./scripts/attendre-reseau.sh
 5e850fe11ea9899e79191cc88df70aaaa42053df7821a0a132e85ad48696d964  ./scripts/bits-passerelle.sh
@@ -17,4 +17,4 @@ e276f24d95cf07de77c8d9a52c8f179aa3cd6e1cb4e66e1c3176b39e56f56572  ./scripts/50-b
 ff7808ffd7978714ba7d9af1be316a99ad1b2d36d013109b47979cc71722fa35  ./scripts/install.sh
 6a32e4438df7e80c25eee19b0ab22c28646ca759b798a7203e2b0b0b629251d5  ./scripts/lib/common.sh
 28c9ccd4476ec2adb5cf032db9e11e2f3bd211ddfc1f8fbf0556876c5a03f355  ./scripts/sonde-dhcp.py
-935255b8935694c60f59b45b29d117f90bf248f5bb30572c65cffe978c9dcf7b  ./scripts/windows-autounattend.sh
+ef0643c2f3324e36172d2b9e6819b4ff5cb17d5204fa1c418916ef21546f9f1b  ./scripts/windows-autounattend.sh

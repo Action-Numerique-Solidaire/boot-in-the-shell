@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # windows-autounattend.sh : fichier de réponses de l'installation automatique
 # de Windows 11. Vérifie, pour l'UEFI et le BIOS : XML bien formé, langue,
-# édition, partition d'installation, compte local, commandes de moins de 260
-# caractères (limite de RunSynchronous), script de nommage présent ; et le
+# édition (Famille par défaut, Pro sur demande), partition d'installation,
+# compte local, commandes de moins de 260 caractères (limite de
+# RunSynchronous), script de nommage présent ; et le
 # refus d'arguments invalides. Ne remplace pas une installation réelle.
 #
 # Usage : tests/windows-autounattend.sh            (~1 s, python3 seulement)
@@ -40,10 +41,20 @@ nommage = racine.find("{urn:bits-pxe-server:autounattend}BITS/{urn:bits-pxe-serv
 assert "'ANS-'" in nommage and "Length - 11" in nommage, nommage
 assert racine.find(f".//{U}ComputerName") is None, "ComputerName fixe"
 EOF
+  "$GEN" "$plateforme" ANS pro > "$T/$plateforme-pro.xml"
+  python3 -I - "$T/$plateforme-pro.xml" <<'EOF' || fail "$plateforme : édition Pro"
+import sys, xml.etree.ElementTree as ET
+U = "{urn:schemas-microsoft-com:unattend}"
+racine = ET.parse(sys.argv[1]).getroot()
+valeurs = [e.text for e in racine.iter(U + "Value")]
+cles = [e.text for e in racine.iter(U + "Key")]
+assert "Windows 11 Pro" in valeurs and "Windows 11 Home" not in valeurs, valeurs
+assert "VK7JG-NPHTM-C97JM-9MPGT-3V66T" in cles, cles
+EOF
 done
-echo "OK : fichiers de réponses UEFI et BIOS"
+echo "OK : fichiers de réponses UEFI et BIOS, Famille et Pro"
 
-for args in "" "uefi" "efi ANS-1" "efi TROPLONG"; do
+for args in "" "uefi" "efi ANS-1" "efi TROPLONG" "efi ANS entreprise"; do
   # shellcheck disable=SC2086
   if "$GEN" $args > /dev/null 2>&1; then fail "arguments acceptés : « $args »"; fi
 done

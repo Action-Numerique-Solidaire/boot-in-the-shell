@@ -236,12 +236,16 @@ EOF
       # install.bat lance l'installation guidée ; install-auto.bat, servi sous
       # le même nom par l'entrée automatique du menu, lève les contrôles de
       # matériel (TPM, Secure Boot, processeur, mémoire) et passe le fichier
-      # de réponses (windows-autounattend.sh, une variante UEFI et une BIOS).
+      # de réponses (windows-autounattend.sh, une variante UEFI et une BIOS
+      # par édition : Famille dans autounattend-<plateforme>.xml, Pro dans
+      # autounattend-pro-<plateforme>.xml).
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
       for plateforme in efi pcbios; do
-        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" \
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" famille \
           > "$http_dir/autounattend-$plateforme.xml"
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" pro \
+          > "$http_dir/autounattend-pro-$plateforme.xml"
       done
       ;;
   esac
@@ -268,6 +272,10 @@ if [[ "$windows_enabled" == yes ]]; then
   id "$SAMBA_USER" >/dev/null 2>&1 \
     || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SAMBA_USER"
   printf '%s\n%s\n' "$SAMBA_USER" "$SAMBA_USER" | smbpasswd -s -a "$SAMBA_USER" >/dev/null
+  # root preexec : chaque montage ajoute « <ip> <partage> » au fichier que lit
+  # bits-web (onglet Postes), pour nommer l'image d'un poste qui n'a rien
+  # demandé en HTTP depuis le démarrage du service. Sans bits-web, le
+  # répertoire manque et la ligne est perdue, sans effet sur le montage.
   : > "$samba_file"
   for line in "${READY[@]}"; do
     IFS='|' read -r _ id type _ <<<"$line"
@@ -280,6 +288,7 @@ guest ok = no
 valid users = $SAMBA_USER
 browseable = yes
 hosts allow = $PXE_SUBNET_CIDR
+root preexec = /bin/sh -c 'echo %I %S >> /var/lib/bits-web/postes/samba.log' 2>/dev/null
 EOF
   done
   grep -Fq "include = $samba_file" /etc/samba/smb.conf || \
@@ -400,7 +409,8 @@ EOF
     IFS='|' read -r _ id type _ _ _ label <<<"$line"
     if [[ "$type" == windows-iso ]]; then
       echo "item $id $label (guidée)"
-      echo "item $id-auto $label automatique - EFFACE LE DISQUE"
+      echo "item $id-auto $label automatique Famille - EFFACE LE DISQUE"
+      echo "item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE"
     else
       echo "item $id $label"
     fi
@@ -460,6 +470,15 @@ initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd http://$PXE_IP/pxe/$id/install-auto.bat install.bat
 initrd http://$PXE_IP/pxe/$id/autounattend-\${platform}.xml autounattend.xml
+boot || goto failed
+:$id-auto-pro
+kernel http://$PXE_IP/pxe/$id/wimboot quiet
+initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd http://$PXE_IP/pxe/$id/install-auto.bat install.bat
+initrd http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
 boot || goto failed
 EOF
         ;;

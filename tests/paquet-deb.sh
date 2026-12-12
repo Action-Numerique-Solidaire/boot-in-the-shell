@@ -184,6 +184,15 @@ if [[ -f /tmp/bits-web.deb ]]; then
   done
   [[ "$poste" == "Menu PXE" ]] || { cat /tmp/web.log; fail "8 : poste non suivi (état : $poste)"; }
   [[ -z "$(etat_poste 127.0.0.1)" ]] || fail "8 : demande du serveur lui-même prise pour un poste"
+  # Entrée automatique Pro : l édition vient du fichier de réponses demandé.
+  for f in install-auto.bat autounattend-pro-efi.xml; do
+    echo "192.0.2.50 - - [$(LC_ALL=C date "+%d/%b/%Y:%H:%M:%S %z")] \"GET /pxe/windows11/$f HTTP/1.1\" 200 7 \"-\" \"iPXE/1.21.1\"" >> /var/log/bits-web/pxe.log
+  done
+  for _ in $(seq 30); do
+    poste=$(etat_poste 192.0.2.50)
+    [[ "$poste" == *"installation automatique Pro"* ]] && break; sleep 0.5
+  done
+  [[ "$poste" == *"installation automatique Pro"* ]] || fail "8 : entrée Windows Pro non reconnue (état : $poste)"
   # État envoyé par l outil du poste (Killbit).
   r=$(curl -s -X POST -H "X-BITS-Requete: 1" -H "Content-Type: application/json" \
     -d "{\"machine\": \"26101303906\", \"source\": \"Killbit\", \"etat\": \"Effacement\", \"progression\": 42}" http://127.0.0.1/api/postes/etat)

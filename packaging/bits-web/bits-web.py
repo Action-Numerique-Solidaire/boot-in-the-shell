@@ -470,6 +470,8 @@ def publier_apres_telechargement(ident, delai=6 * 3600):
 #   - journal nginx de /pxe/ : menu, image choisie, entrée Windows ;
 #   - connexions TCP établies (ss) : racine NFS montée (port 2049), support
 #     Windows lu sur le partage Samba (port 445) ;
+#   - montages Samba (samba.log, écrit par le « root preexec » des partages) :
+#     image d'un poste qui n'a rien demandé en HTTP depuis le démarrage ;
 #   - table ARP du noyau : présence. Un poste dont l'entrée vieillit reçoit un
 #     datagramme UDP (port 9, « discard ») : le noyau renvoie alors une
 #     requête ARP, à laquelle répond même un Windows qui refuse le ping.
@@ -479,6 +481,8 @@ def publier_apres_telechargement(ident, delai=6 * 3600):
 
 POSTES_FILE = os.environ.get("BITS_POSTES_FILE", "/var/lib/bits-web/postes/postes.json")
 PXE_LOG = os.environ.get("BITS_PXE_LOG", "/var/log/bits-web/pxe.log")
+# Chemin écrit en dur dans les partages par 60-publish-media.sh.
+SAMBA_LOG = os.path.join(os.path.dirname(POSTES_FILE), "samba.log")
 ABSENCE = int(os.environ.get("BITS_POSTES_ABSENCE", "180"))
 HISTORIQUE_MAX = 300
 EVENEMENTS_MAX = 40
@@ -554,6 +558,24 @@ def _connexions():
     return actives
 
 
+def _montages_samba():
+    """{ip: id de l'image} : dernier partage pxe_<id> monté par chaque adresse.
+    Le fichier appartient à root mais le répertoire à bits-web : au-delà de
+    64 Kio, il est supprimé et le prochain montage le recrée."""
+    montages = {}
+    try:
+        with open(SAMBA_LOG, encoding="utf-8", errors="replace") as f:
+            for l in f:
+                c = l.split()
+                if len(c) == 2 and c[1].lower().startswith("pxe_"):
+                    montages[c[0].removeprefix("::ffff:")] = c[1][4:].lower()
+        if os.path.getsize(SAMBA_LOG) > 65536:
+            os.remove(SAMBA_LOG)
+    except OSError:
+        pass
+    return montages
+
+
 class _LecteurJournal:
     """Lignes ajoutées au journal nginx de /pxe/ depuis la lecture précédente.
     Au premier passage, on part de la fin : l'historique n'est pas rejoué."""
@@ -603,7 +625,11 @@ def _evenement_http(poste, instant, chemin, libelles):
     if fichier in ("install.bat", "install-auto.bat"):
         poste["image"] = ident
     if fichier == "install-auto.bat":
-        return _evenement(poste, instant, f"{libelle} : installation automatique (WinPE)")
+        return                   # suivi du fichier de réponses, qui donne l'édition
+    if fichier.startswith("autounattend-") and fichier.endswith(".xml"):
+        edition = "Pro" if fichier.startswith("autounattend-pro-") else "Famille"
+        poste["image"] = ident
+        return _evenement(poste, instant, f"{libelle} : installation automatique {edition} (WinPE)")
     if fichier == "install.bat":
         return _evenement(poste, instant, f"{libelle} : installation guidée (WinPE)")
     if poste.get("image") != ident or poste["etat"] == "Menu PXE":
@@ -661,6 +687,7 @@ def _adresses_locales():
 def _suivre_postes(lecteur, baux_vus, sondes):
     maintenant = time.time()
     voisins, baux, connexions = _voisins(), _baux(), _connexions()
+    montages = _montages_samba() if any(445 in a for a in connexions.values()) else {}
     libelles = {m["id"]: m["libelle"] for m in lire_catalogue()}
     mac_de_ip = _mac_de_ip(voisins, baux)
     locales = _adresses_locales()
@@ -704,6 +731,8 @@ def _suivre_postes(lecteur, baux_vus, sondes):
         mac_arp, etat_arp = voisins.get(ip, (None, ""))
         if p["mac"] and mac_arp and mac_arp.lower() != p["mac"]:
             etat_arp = ""                      # l'adresse a changé de poste
+        if 445 in actives and not p.get("image") and ID_RE.match(montages.get(ip, "")):
+            p["image"] = montages[ip]
         libelle = libelles.get(p.get("image"), p.get("image") or "système")
         for port, ouvert, ferme in (
                 (2049, f"{libelle} : démarré, racine NFS montée", f"{libelle} : racine NFS fermée"),
