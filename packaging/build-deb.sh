@@ -113,7 +113,7 @@ Architecture: all
 Maintainer: Action Numérique Solidaire <contact@actionnumeriquesolidaire.org>
 Depends: bash (>= 5.0), systemd, python3, curl, ca-certificates, iproute2,
  util-linux, mount, dnsmasq-base, nginx, nfs-kernel-server, ipxe, unzip,
- nftables
+ nftables, chrony
 Suggests: samba, wimtools, rsync, parted, e2fsprogs, wpasupplicant, iw
 Homepage: https://github.com/Action-Numerique-Solidaire/boot-in-the-shell
 Description: Serveur de démarrage PXE pour le reconditionnement de PC

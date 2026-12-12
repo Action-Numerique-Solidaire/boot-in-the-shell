@@ -338,6 +338,8 @@ dhcp-option=option:router,$PXE_IP
 dhcp-option=option:dns-server,$PXE_IP
 dhcp-leasefile=$PXE_STATE_DIR/dnsmasq.leases
 EOF
+    # Heure servie par chrony au réseau PXE (bits-passerelle.sh).
+    if [[ -d /etc/chrony/conf.d ]]; then echo "dhcp-option=option:ntp-server,$PXE_IP"; fi
     boot_commun
     echo "log-dhcp"
   } > "$dnsmasq_file"

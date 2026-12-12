@@ -58,6 +58,7 @@ Sur le réseau 192.168.42.0/24, le serveur assure :
 |---|---|
 | DHCP | adresses de 192.168.42.100 à 192.168.42.250 |
 | DNS | relais vers les serveurs DNS de la box |
+| Heure | chrony règle le serveur sur internet et sert l'heure aux postes (annoncée par le DHCP) : une horloge de poste fausse fait échouer le HTTPS |
 | Routage | les postes accèdent à internet (NAT) ; ils ne sont pas joignables depuis le réseau de la box |
 | Garde DHCP | si un autre serveur DHCP répond sur la carte Ethernet (câble branché sur la box par erreur), le serveur refuse de distribuer des adresses et l'affiche dans l'interface web |
 

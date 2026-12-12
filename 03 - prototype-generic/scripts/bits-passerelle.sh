@@ -3,7 +3,8 @@
 #
 #   bits-passerelle.sh            applique la configuration du mode en cours :
 #                                 en passerelle, adresse du réseau PXE, routage,
-#                                 NAT et garde DHCP ; en proxy, retire ce
+#                                 NAT, heure servie par chrony et garde DHCP ;
+#                                 en proxy, retire ce
 #                                 qu'une passerelle aurait laissé
 #   bits-passerelle.sh --retirer  retire tout, quel que soit le mode (prerm)
 #
@@ -27,6 +28,7 @@ require_root
 ETAT=/var/lib/bits/passerelle
 REFUS=/run/bits/dhcp-refuse
 NM_CONF=/etc/NetworkManager/conf.d/90-bits-passerelle.conf
+CHRONY_CONF=/etc/chrony/conf.d/bits-passerelle.conf
 ISSUE=/run/issue.d/bits.issue
 ISSUE_ANCIEN=/run/issue.d/bits-passerelle.issue
 SONDE="$(dirname "$0")/sonde-dhcp.py"
@@ -49,6 +51,10 @@ retirer() {
     echo "Passerelle retirée${interface:+ de $interface}."
   fi
   if [[ -f "$NM_CONF" ]]; then rm -f "$NM_CONF"; nm_recharger; fi
+  if [[ -f "$CHRONY_CONF" ]]; then
+    rm -f "$CHRONY_CONF"
+    systemctl try-restart chrony.service 2>/dev/null || true
+  fi
   rm -f "$ISSUE" "$ISSUE_ANCIEN" "$REFUS"
 }
 
@@ -157,7 +163,23 @@ table inet bits {
 }
 EOF
 
-# --- 4. garde DHCP ----------------------------------------------------------------------
+# --- 4. heure du réseau PXE ------------------------------------------------------------
+# chrony (dépendance du paquet, ou déjà là) règle le serveur sur internet et
+# répond aux postes du réseau PXE ; le DHCP l'annonce (option ntp-server,
+# 60-publish-media.sh). Un poste à reconditionner a souvent une horloge
+# fausse, et une horloge fausse fait échouer tout HTTPS (Killbit compris).
+# Pas de « local stratum » : un serveur qui n'a pas pu se régler ne répond
+# pas, plutôt que de donner aux postes une heure fausse.
+if [[ -d /etc/chrony/conf.d ]]; then
+  contenu="# Écrit par bits-pxe-server (mode passerelle) : heure servie au réseau PXE.
+allow $PXE_SUBNET_CIDR"
+  if [[ "$(cat "$CHRONY_CONF" 2>/dev/null)" != "$contenu" ]]; then
+    printf '%s\n' "$contenu" > "$CHRONY_CONF"
+    systemctl try-restart chrony.service 2>/dev/null || true
+  fi
+fi
+
+# --- 5. garde DHCP ----------------------------------------------------------------------
 # Sans porteuse (câble débranché), personne ne peut répondre : on attend
 # quelques secondes qu'un lien qui vient de monter négocie, puis on sonde.
 for _ in 1 2 3 4 5; do
@@ -185,7 +207,7 @@ else
   echo "Aucun câble sur $lan : le réseau PXE attend le switch."
 fi
 
-# --- 5. console -----------------------------------------------------------------------------
+# --- 6. console -----------------------------------------------------------------------------
 # Interface amont inconnue (ni configurée, ni route par défaut au démarrage) :
 # \4 seul, qui peut alors afficher l'adresse du réseau PXE.
 if [[ -n "${PXE_UPLINK_INTERFACE:-}" ]]; then
