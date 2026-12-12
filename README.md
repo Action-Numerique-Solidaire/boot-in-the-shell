@@ -218,6 +218,22 @@ l'interface web.
 Pas à pas : [GUIDE-INSTALLATION.md](GUIDE-INSTALLATION.md). Construction de la
 clé : [05 - bootstrap-iso](05%20-%20bootstrap-iso/README.md).
 
+#### Identifiants par défaut
+
+| Accès | Identifiant | Mot de passe | Remarque |
+|---|---|---|---|
+| SSH et console du serveur | `root` | `admin` | à changer avec `passwd` à la première connexion ; aucun autre compte n'est créé |
+| Interface web (`http://<adresse>/`) | — | — | pas d'authentification |
+| Partage Samba `pxe_<image>` | `bits-install` | `bits-install` | utilisé par l'installation de Windows ; lecture seule, depuis le réseau des postes seulement |
+
+```bash
+ssh root@<adresse du serveur>
+```
+
+Le compte `bits-install` est aussi créé par le paquet sur une machine
+existante, dès qu'une image Windows est publiée ; `root` / `admin` ne
+concerne que l'installation par la clé.
+
 ### Une machine Debian ou Ubuntu existante
 
 ```bash
