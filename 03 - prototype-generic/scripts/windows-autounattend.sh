@@ -2,12 +2,16 @@
 # Fichier de réponses de l'installation automatique de Windows 11
 # (autounattend.xml), écrit sur la sortie standard.
 #
-#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>] [famille|pro]
+#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>] [famille|pro|licence]
 #
 # efi ou pcbios : valeur de ${platform} dans iPXE ; seul le partitionnement
 # change (GPT pour l'UEFI, MBR pour le BIOS).
 # famille (par défaut) ou pro : édition installée. Les deux sont dans le même
 # install.wim de l'ISO de Microsoft.
+# licence : pas d'image nommée ; la clé est un marqueur que licence-bios.exe
+# remplace dans WinPE par la clé du firmware (table ACPI MSDM). Le programme
+# d'installation en déduit l'édition. Sans clé dans le firmware,
+# install-auto-licence.bat s'arrête avant d'effacer quoi que ce soit.
 #
 # Ce que fait l'installation, sans aucune question :
 #   - français partout : installation, Windows, clavier AZERTY, fuseau horaire
@@ -28,15 +32,24 @@ set -Eeuo pipefail
 plateforme="${1:-}"
 prefixe="${2:-ANS}"
 edition="${3:-famille}"
-[[ "$plateforme" == efi || "$plateforme" == pcbios ]] || { echo "usage : $0 <efi|pcbios> [<préfixe>] [famille|pro]" >&2; exit 2; }
+[[ "$plateforme" == efi || "$plateforme" == pcbios ]] || { echo "usage : $0 <efi|pcbios> [<préfixe>] [famille|pro|licence]" >&2; exit 2; }
 [[ "$prefixe" =~ ^[A-Za-z0-9]{1,6}$ ]] || { echo "préfixe : 1 à 6 lettres ou chiffres" >&2; exit 2; }
 
 # Nom de l'image dans install.wim (wiminfo) et clé générique de cette édition.
 case "$edition" in
   famille) IMAGE="Windows 11 Home"; CLE="YTMG3-N6DKC-DKB77-7M9GH-8HVX7" ;;
   pro)     IMAGE="Windows 11 Pro";  CLE="VK7JG-NPHTM-C97JM-9MPGT-3V66T" ;;
-  *) echo "édition : famille ou pro" >&2; exit 2 ;;
+  licence) IMAGE=""; CLE="BITSB-IOSLI-CENCE-AREMP-LACER" ;;   # marqueur de licence-bios.c
+  *) echo "édition : famille, pro ou licence" >&2; exit 2 ;;
 esac
+# Sans image nommée, Never : une clé qui ne désigne pas une seule image
+# arrête l'installation sur une erreur au lieu de l'écran de choix.
+installer_depuis="<WillShowUI>Never</WillShowUI>"
+if [[ -n "$IMAGE" ]]; then
+  installer_depuis="<InstallFrom>
+            <MetaData wcm:action=\"add\"><Key>/IMAGE/NAME</Key><Value>$IMAGE</Value></MetaData>
+          </InstallFrom>"
+fi
 
 if [[ "$plateforme" == efi ]]; then
   partitions='<CreatePartitions>
@@ -106,9 +119,7 @@ $(international Microsoft-Windows-International-Core-WinPE)
       </DiskConfiguration>
       <ImageInstall>
         <OSImage>
-          <InstallFrom>
-            <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>$IMAGE</Value></MetaData>
-          </InstallFrom>
+          $installer_depuis
           <InstallTo><DiskID>0</DiskID><PartitionID>$partition_windows</PartitionID></InstallTo>
         </OSImage>
       </ImageInstall>

@@ -16,7 +16,9 @@ SAMBA_USER=bits-install
 WINDOWS_PREFIXE_NOM="${PXE_WINDOWS_PREFIXE_NOM:-ANS}"
 
 # install.bat de WinPE (fins de ligne CRLF : cmd lit mal les étiquettes d'un
-# fichier LF). windows_bat auto : installation automatique.
+# fichier LF). windows_bat auto : installation automatique ; windows_bat
+# licence : la même, seulement si le firmware porte une licence Windows
+# (licence-bios.exe), sinon rien n'est effacé.
 windows_bat() {
   local setup='Z:\setup.exe'
   {
@@ -24,7 +26,10 @@ windows_bat() {
     echo 'echo BITS : initialisation du reseau...'
     echo 'wpeinit'
     echo 'wpeutil WaitForNetwork >nul'
-    if [[ "$1" == auto ]]; then
+    if [[ "$1" == licence ]]; then
+      echo 'licence-bios.exe || goto sans_licence'
+    fi
+    if [[ "$1" == auto || "$1" == licence ]]; then
       echo 'echo BITS : installation automatique, le disque 0 va etre efface.'
       for c in TPM SecureBoot CPU RAM Storage; do
         echo "reg add HKLM\\SYSTEM\\Setup\\LabConfig /v Bypass${c}Check /t REG_DWORD /d 1 /f >nul"
@@ -62,6 +67,16 @@ set essai=0
 goto montage
 :fin
 EOF
+    if [[ "$1" == licence ]]; then
+      cat <<'EOF'
+goto :eof
+:sans_licence
+echo.
+echo Installation automatique annulee : rien n'a ete efface.
+echo Sans licence dans le BIOS, choisir dans le menu PXE l'installation
+echo automatique Famille ou Pro, ou l'installation guidee.
+EOF
+    fi
   } | sed 's/$/\r/'
 }
 backup_root=/var/backups/bits
@@ -241,11 +256,18 @@ EOF
       # autounattend-pro-<plateforme>.xml).
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
+      windows_bat licence > "$http_dir/install-auto-licence.bat"
+      # Compilé par packaging/build-deb.sh depuis windows/licence-bios.c.
+      licence_exe="$(dirname "$0")/../windows/licence-bios.exe"
+      [[ -s "$licence_exe" ]] || die "$licence_exe absent : il est construit avec le paquet (packaging/build-deb.sh)."
+      install -m 0644 "$licence_exe" "$http_dir/licence-bios.exe"
       for plateforme in efi pcbios; do
         "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" famille \
           > "$http_dir/autounattend-$plateforme.xml"
         "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" pro \
           > "$http_dir/autounattend-pro-$plateforme.xml"
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" licence \
+          > "$http_dir/autounattend-licence-$plateforme.xml"
       done
       ;;
   esac
@@ -411,6 +433,7 @@ EOF
     IFS='|' read -r _ id type _ _ _ label <<<"$line"
     if [[ "$type" == windows-iso ]]; then
       echo "item $id $label (guidée)"
+      echo "item $id-auto-licence $label automatique, édition de la licence du PC - EFFACE LE DISQUE"
       echo "item $id-auto $label automatique Famille - EFFACE LE DISQUE"
       echo "item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE"
     else
@@ -481,6 +504,16 @@ initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd http://$PXE_IP/pxe/$id/install-auto.bat install.bat
 initrd http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
+boot || goto failed
+:$id-auto-licence
+kernel http://$PXE_IP/pxe/$id/wimboot quiet
+initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd http://$PXE_IP/pxe/$id/install-auto-licence.bat install.bat
+initrd http://$PXE_IP/pxe/$id/licence-bios.exe licence-bios.exe
+initrd http://$PXE_IP/pxe/$id/autounattend-licence-\${platform}.xml autounattend.xml
 boot || goto failed
 EOF
         ;;

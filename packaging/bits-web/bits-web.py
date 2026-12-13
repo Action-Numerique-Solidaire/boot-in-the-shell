@@ -622,14 +622,14 @@ def _evenement_http(poste, instant, chemin, libelles):
         return
     ident, fichier = parties[2], parties[-1]
     libelle = libelles.get(ident, ident)
-    if fichier in ("install.bat", "install-auto.bat"):
+    if fichier in ("install.bat", "install-auto.bat", "install-auto-licence.bat"):
         poste["image"] = ident
-    if fichier == "install-auto.bat":
+    if fichier.startswith("install-auto"):
         return                   # suivi du fichier de réponses, qui donne l'édition
     if fichier.startswith("autounattend-") and fichier.endswith(".xml"):
-        edition = "Pro" if fichier.startswith("autounattend-pro-") else "Famille"
+        edition = {"pro": " Pro", "licence": ", édition de la licence du PC"}.get(fichier.split("-")[1], " Famille")
         poste["image"] = ident
-        return _evenement(poste, instant, f"{libelle} : installation automatique {edition} (WinPE)")
+        return _evenement(poste, instant, f"{libelle} : installation automatique{edition} (WinPE)")
     if fichier == "install.bat":
         return _evenement(poste, instant, f"{libelle} : installation guidée (WinPE)")
     if poste.get("image") != ident or poste["etat"] == "Menu PXE":

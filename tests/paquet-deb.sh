@@ -57,6 +57,8 @@ t0=$(date +%s)
 apt-get install -y -qq /tmp/bits.deb > /tmp/apt.log 2>&1 || { tail -30 /tmp/apt.log; fail "1 : apt install"; }
 nb=$(grep -c "^Setting up " /tmp/apt.log || true)
 echo "OK 1 : installé avec $nb paquets en $(( $(date +%s) - t0 )) s"
+# Programme Windows de l entrée « édition de la licence » : un exécutable PE.
+[[ "$(head -c 2 /usr/share/bits-pxe-server/windows/licence-bios.exe 2>/dev/null)" == MZ ]] || fail "1 : licence-bios.exe absent du paquet"
 
 # 2. rien d actif : pas de configuration dnsmasq écrite, pas de lien
 # d activation pour les unités BITS.

@@ -51,8 +51,21 @@ cles = [e.text for e in racine.iter(U + "Key")]
 assert "Windows 11 Pro" in valeurs and "Windows 11 Home" not in valeurs, valeurs
 assert "VK7JG-NPHTM-C97JM-9MPGT-3V66T" in cles, cles
 EOF
+  # Édition de la licence : pas d'image nommée, la clé est le marqueur que
+  # licence-bios.exe remplace (même valeur dans le programme).
+  "$GEN" "$plateforme" ANS licence > "$T/$plateforme-licence.xml"
+  marqueur=$(sed -n 's/^static const char MARQUEUR\[\] = "\(.*\)";$/\1/p' "$SCRIPT_DIR/../03 - prototype-generic/windows/licence-bios.c")
+  python3 -I - "$T/$plateforme-licence.xml" "$marqueur" <<'EOF' || fail "$plateforme : édition de la licence"
+import sys, xml.etree.ElementTree as ET
+U = "{urn:schemas-microsoft-com:unattend}"
+racine = ET.parse(sys.argv[1]).getroot()
+assert len(sys.argv[2]) == 29, sys.argv[2]
+assert racine.find(f".//{U}InstallFrom") is None, "image nommée"
+assert racine.find(f".//{U}OSImage/{U}WillShowUI").text == "Never"
+assert [e.text for e in racine.iter(U + "Key") if e.text and e.text.count("-") == 4] == [sys.argv[2]]
+EOF
 done
-echo "OK : fichiers de réponses UEFI et BIOS, Famille et Pro"
+echo "OK : fichiers de réponses UEFI et BIOS, Famille, Pro et édition de la licence"
 
 for args in "" "uefi" "efi ANS-1" "efi TROPLONG" "efi ANS entreprise"; do
   # shellcheck disable=SC2086

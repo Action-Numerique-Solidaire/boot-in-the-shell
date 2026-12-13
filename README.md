@@ -90,6 +90,7 @@ Boot in the Shell - 192.168.42.1
 ---------------- Systèmes et outils ----------------
 Killbit - effacement sécurisé
 Windows 11 - installation (guidée)
+Windows 11 - installation automatique, édition de la licence du PC - EFFACE LE DISQUE
 Windows 11 - installation automatique Famille - EFFACE LE DISQUE
 Windows 11 - installation automatique Pro - EFFACE LE DISQUE
 ----------------------------------------------------
@@ -158,6 +159,7 @@ Le menu propose deux entrées :
 | Entrée | Déroulement |
 |---|---|
 | **installation (guidée)** | le programme d'installation de Windows pose ses questions habituelles |
+| **installation automatique, édition de la licence du PC - EFFACE LE DISQUE** | aucune question, jusqu'au bureau, l'édition de la licence inscrite dans le BIOS ; sans licence dans le BIOS, s'arrête **sans rien effacer** |
 | **installation automatique Famille - EFFACE LE DISQUE** | aucune question, jusqu'au bureau, Windows 11 Famille |
 | **installation automatique Pro - EFFACE LE DISQUE** | la même, Windows 11 Professionnel |
 
@@ -165,8 +167,9 @@ L'installation automatique :
 
 - efface le disque 0 sans confirmation et le partitionne en GPT (UEFI) ou en
   MBR (BIOS), selon le mode de démarrage du poste ;
-- installe Windows 11 Famille ou Professionnel, selon l'entrée choisie, en
-  français, clavier AZERTY, fuseau horaire de Paris ;
+- installe l'édition de la licence du PC, ou Windows 11 Famille ou
+  Professionnel selon l'entrée choisie, en français, clavier AZERTY, fuseau
+  horaire de Paris ;
 - désactive les contrôles TPM 2.0, Secure Boot, processeur, mémoire et
   stockage ;
 - crée un compte local « Utilisateur », administrateur, sans mot de passe ;
@@ -176,12 +179,15 @@ L'installation automatique :
   de série est vide ou générique, Windows garde un nom aléatoire.
 
 Windows s'active seul si le PC porte une licence d'origine **de la même
-édition** : choisir l'entrée Pro pour un PC vendu avec Windows Pro (la plupart
-des PC professionnels : Latitude, OptiPlex, ThinkPad, EliteBook…), Famille
-pour un PC vendu avec Windows Famille. L'édition d'origine figure en général
-sur l'étiquette du PC ou dans la fiche du numéro de série chez le fabricant.
-Les deux éditions viennent de la même ISO de Microsoft : il n'y a rien de plus
-à télécharger.
+édition**. Les PC vendus avec Windows 8 ou après ont cette licence inscrite
+dans le BIOS (table ACPI MSDM) : l'entrée « édition de la licence du PC » la
+lit avant d'effacer quoi que ce soit (`licence-bios.exe`, lancé dans WinPE)
+et installe l'édition qu'elle désigne. C'est l'entrée à choisir par défaut.
+
+Les entrées Famille et Pro imposent une édition, licence ou non : pour un PC
+sans licence dans le BIOS (PC d'avant Windows 8, carte mère remplacée), ou
+pour installer une autre édition que celle de la licence. Toutes les éditions
+viennent de la même ISO de Microsoft : il n'y a rien de plus à télécharger.
 
 <p align="center"><img src="docs/schemas/windows-auto.svg" width="720" alt="Installation automatique de Windows : WinPE chargé en HTTP, contournement TPM, setup.exe lu sur le partage Samba avec autounattend.xml"></p>
 

@@ -34,6 +34,8 @@ jobs:
       - name: Construire le paquet
         run: |
           sudo apt-get install -y --no-install-recommends apt-utils >/dev/null
+          # licence-bios.exe (programme Windows de l'entrée « édition de la licence »).
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 >/dev/null
           ./packaging/build-deb.sh "0.0.0+ci$(date -u +%Y%m%d%H%M)" out/debs
 
       - name: Installation réelle (conteneur Debian 13)

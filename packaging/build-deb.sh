@@ -41,6 +41,7 @@ install -d -m 0755 \
   "$STAGE/DEBIAN" \
   "$STAGE/usr/share/$PKG/scripts/lib" \
   "$STAGE/usr/share/$PKG/config" \
+  "$STAGE/usr/share/$PKG/windows" \
   "$STAGE/usr/sbin" \
   "$STAGE/usr/lib/systemd/system" \
   "$STAGE/etc/$PKG" \
@@ -48,6 +49,13 @@ install -d -m 0755 \
 
 install -m 0755 "$PROTO_SRC/scripts/"*.sh "$PROTO_SRC/scripts/"*.py "$STAGE/usr/share/$PKG/scripts/"
 install -m 0644 "$PROTO_SRC/scripts/lib/"*.sh  "$STAGE/usr/share/$PKG/scripts/lib/"
+# Programme Windows lancé dans WinPE par l'entrée « édition de la licence du
+# PC » : y a-t-il une clé dans le firmware (60-publish-media.sh) ?
+command -v x86_64-w64-mingw32-gcc >/dev/null \
+  || { echo "x86_64-w64-mingw32-gcc absent (paquet gcc-mingw-w64-x86-64)" >&2; exit 1; }
+x86_64-w64-mingw32-gcc -Wall -Werror -Os -s -nostdlib -e entree \
+  -o "$STAGE/usr/share/$PKG/windows/licence-bios.exe" "$PROTO_SRC/windows/licence-bios.c" -lkernel32
+chmod 0644 "$STAGE/usr/share/$PKG/windows/licence-bios.exe"
 # Script embarqué dans iPXE, pour la compilation facultative (étape 50).
 install -m 0644 "$PROTO_SRC/config/boot.ipxe"  "$STAGE/usr/share/$PKG/config/"
 
