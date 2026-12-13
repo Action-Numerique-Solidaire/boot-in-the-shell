@@ -478,42 +478,46 @@ boot || goto failed
 EOF
         ;;
       windows-iso)
+        # --name : nom du fichier que wimboot dépose dans System32. Le mot
+        # placé après l'adresse n'est qu'un argument ; sans --name, le nom
+        # est celui de l'adresse, et install-auto-licence.bat n'arrivait pas
+        # en install.bat (« install.bat n'est pas reconnu », 13/12).
         cat <<EOF
 :$id
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
-initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
-initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
-initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
-initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
-initrd http://$PXE_IP/pxe/$id/install.bat install.bat
+initrd --name BCD http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd --name install.bat http://$PXE_IP/pxe/$id/install.bat install.bat
 boot || goto failed
 :$id-auto
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
-initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
-initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
-initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
-initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
-initrd http://$PXE_IP/pxe/$id/install-auto.bat install.bat
-initrd http://$PXE_IP/pxe/$id/autounattend-\${platform}.xml autounattend.xml
+initrd --name BCD http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
+initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-\${platform}.xml autounattend.xml
 boot || goto failed
 :$id-auto-pro
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
-initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
-initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
-initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
-initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
-initrd http://$PXE_IP/pxe/$id/install-auto.bat install.bat
-initrd http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
+initrd --name BCD http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
+initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
 boot || goto failed
 :$id-auto-licence
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
-initrd http://$PXE_IP/pxe/$id/media/boot/bcd BCD
-initrd http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
-initrd http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
-initrd http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
-initrd http://$PXE_IP/pxe/$id/install-auto-licence.bat install.bat
-initrd http://$PXE_IP/pxe/$id/licence-bios.exe licence-bios.exe
-initrd http://$PXE_IP/pxe/$id/autounattend-licence-\${platform}.xml autounattend.xml
+initrd --name BCD http://$PXE_IP/pxe/$id/media/boot/bcd BCD
+initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
+initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
+initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
+initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto-licence.bat install.bat
+initrd --name licence-bios.exe http://$PXE_IP/pxe/$id/licence-bios.exe licence-bios.exe
+initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-licence-\${platform}.xml autounattend.xml
 boot || goto failed
 EOF
         ;;
