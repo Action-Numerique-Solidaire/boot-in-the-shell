@@ -40,6 +40,9 @@ windows_bat() {
       echo 'licence-bios.exe || goto sans_licence'
     fi
     if [[ "$1" == auto || "$1" == licence ]]; then
+      # Nom du PC dans le fichier de réponses (nom-pc.c) ; sans lui, le
+      # marqueur resterait dans ComputerName et l'installation échouerait.
+      echo 'nom-pc.exe || goto sans_nom'
       echo 'echo BITS : installation automatique, le disque 0 va etre efface.'
       for c in TPM SecureBoot CPU RAM Storage; do
         echo "reg add HKLM\\SYSTEM\\Setup\\LabConfig /v Bypass${c}Check /t REG_DWORD /d 1 /f >nul"
@@ -77,6 +80,14 @@ set essai=0
 goto montage
 :fin
 EOF
+    if [[ "$1" == auto || "$1" == licence ]]; then
+      cat <<'EOF'
+goto :eof
+:sans_nom
+echo.
+echo Installation automatique annulee : rien n'a ete efface.
+EOF
+    fi
     if [[ "$1" == licence ]]; then
       cat <<'EOF'
 goto :eof
@@ -375,10 +386,12 @@ EOF
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
       windows_bat licence > "$http_dir/install-auto-licence.bat"
-      # Compilé par packaging/build-deb.sh depuis windows/licence-bios.c.
-      licence_exe="$(dirname "$0")/../windows/licence-bios.exe"
-      [[ -s "$licence_exe" ]] || die "$licence_exe absent : il est construit avec le paquet (packaging/build-deb.sh)."
-      install -m 0644 "$licence_exe" "$http_dir/licence-bios.exe"
+      # Compilés par packaging/build-deb.sh depuis windows/*.c.
+      for prog in licence-bios nom-pc; do
+        exe="$(dirname "$0")/../windows/$prog.exe"
+        [[ -s "$exe" ]] || die "$exe absent : il est construit avec le paquet (packaging/build-deb.sh)."
+        install -m 0644 "$exe" "$http_dir/$prog.exe"
+      done
       logiciels_url="http://$PXE_IP/pxe/$id/logiciels"
       for plateforme in efi pcbios; do
         "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" famille "$logiciels_url" \
@@ -619,6 +632,7 @@ initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
 initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
+initrd --name nom-pc.exe http://$PXE_IP/pxe/$id/nom-pc.exe nom-pc.exe
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-\${platform}.xml autounattend.xml
 $(initrd_pilotes "$id")
 boot || goto failed
@@ -629,6 +643,7 @@ initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
 initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
+initrd --name nom-pc.exe http://$PXE_IP/pxe/$id/nom-pc.exe nom-pc.exe
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
 $(initrd_pilotes "$id")
 boot || goto failed
@@ -640,6 +655,7 @@ initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto-licence.bat install.bat
 initrd --name licence-bios.exe http://$PXE_IP/pxe/$id/licence-bios.exe licence-bios.exe
+initrd --name nom-pc.exe http://$PXE_IP/pxe/$id/nom-pc.exe nom-pc.exe
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-licence-\${platform}.xml autounattend.xml
 $(initrd_pilotes "$id")
 boot || goto failed

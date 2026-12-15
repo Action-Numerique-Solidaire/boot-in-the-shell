@@ -3,7 +3,7 @@
 # de Windows 11. Vérifie, pour l'UEFI et le BIOS : XML bien formé, langue,
 # édition (Famille par défaut, Pro sur demande), partition d'installation,
 # compte local, dossier des pilotes réseau, commandes de moins de 260 caractères (limite de
-# RunSynchronous), script de nommage présent, étape des logiciels selon
+# RunSynchronous), marqueur du nom du PC (nom-pc.c), étape des logiciels selon
 # l'url donnée ; et le refus d'arguments invalides. Ne remplace pas une installation réelle.
 #
 # Usage : tests/windows-autounattend.sh            (~1 s, python3 seulement)
@@ -17,7 +17,8 @@ fail() { echo "ÉCHEC : $*" >&2; exit 1; }
 
 for plateforme in efi pcbios; do
   "$GEN" "$plateforme" ANS > "$T/$plateforme.xml"
-  python3 -I - "$T/$plateforme.xml" "$plateforme" <<'EOF' || fail "$plateforme : contenu"
+  marqueur_nom=$(sed -n 's/^static const char MARQUEUR\[\] = "\(.*\)";$/\1/p' "$SCRIPT_DIR/../03 - prototype-generic/windows/nom-pc.c")
+  python3 -I - "$T/$plateforme.xml" "$plateforme" "$marqueur_nom" <<'EOF' || fail "$plateforme : contenu"
 import sys, xml.etree.ElementTree as ET
 U = "{urn:schemas-microsoft-com:unattend}"
 racine = ET.parse(sys.argv[1]).getroot()
@@ -37,11 +38,9 @@ assert tout("Name") == ["Utilisateur"] and tout("Group") == ["Administrators"]
 assert tout("HideOnlineAccountScreens") == ["true"]
 for chemin in tout("Path"):
     assert len(chemin) < 260, f"commande de {len(chemin)} caractères : {chemin[:60]}…"
-nommage = racine.find("{urn:bits-pxe-server:autounattend}BITS/{urn:bits-pxe-server:autounattend}Nommage").text
-assert "'ANS-'" in nommage and "Length - 11" in nommage, nommage
-# * : nom aléatoire tiré à l'installation, que le script remplace ; sans
-# ComputerName, l'OOBE tire le sien après le script.
-assert tout("ComputerName") == ["*"], tout("ComputerName")
+# Nom du PC : marqueur que nom-pc.exe remplace dans WinPE (même valeur dans
+# le programme).
+assert tout("ComputerName") == ["ANS-" + sys.argv[3]], tout("ComputerName")
 # Pilotes réseau : le dossier où install.bat (60-publish-media.sh) les copie.
 pilotes = racine.find(f".//{U}DriverPaths/{U}PathAndCredentials/{U}Path")
 assert pilotes is not None and pilotes.text == "X:\\bits-pilotes", "DriverPaths"
@@ -55,7 +54,7 @@ U = "{urn:schemas-microsoft-com:unattend}"
 B = "{urn:bits-pxe-server:autounattend}"
 racine = ET.parse(sys.argv[1]).getroot()
 etapes = [c.find(U + "Path").text for c in racine.iter(U + "RunSynchronousCommand")]
-assert len(etapes) == 3 and "BITS.Logiciels" in etapes[2], etapes
+assert len(etapes) == 2 and "BITS.Logiciels" in etapes[1], etapes
 assert all(len(c) < 260 for c in etapes)
 script = racine.find(f"{B}BITS/{B}Logiciels").text
 assert "$u = 'http://192.168.42.1/pxe/windows11/logiciels'" in script, script

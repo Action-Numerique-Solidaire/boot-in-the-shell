@@ -30,7 +30,8 @@
 #     plus restrictif) ;
 #   - pilotes réseau de X:\bits-pilotes (install.bat) ajoutés à Windows ;
 #   - nom du PC : <préfixe>-<numéro de série du firmware>, 15 caractères au
-#     plus ; nom aléatoire de Windows si le numéro est absent ou générique ;
+#     plus, écrit par nom-pc.exe dans WinPE ; nom aléatoire de Windows si le
+#     numéro est absent ou générique ;
 #   - logiciels de liste.txt (Firefox, OnlyOffice) installés avant le premier
 #     démarrage, si le serveur est joignable.
 set -Eeuo pipefail
@@ -83,28 +84,21 @@ else
   partition_windows=2
 fi
 
-# Nom du PC, posé au passage specialize dans le registre (ComputerName et
-# nom d'hôte TCP/IP), pris en compte au redémarrage qui suit. ComputerName
-# vaut * : le programme d'installation tire un nom aléatoire, gardé si le
-# numéro de série est inutilisable. Sans ComputerName, c'est le premier
-# démarrage (OOBE) qui tire ce nom, après specialize, et remplace le nôtre
-# (« Setting computer name to [DESKTOP-…] », setupact.log, labo du 15/12).
-# Une commande de RunSynchronous est limitée à 259 caractères : le script est
-# rangé dans <BITS> (espace de noms à nous, ignoré par Windows), relu dans la
-# copie que Windows garde du fichier (C:\Windows\Panther\unattend.xml).
-nommage="\$s = ((Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', '').ToUpper()
-if (\$s.Length -ge 3 -and \$s -notmatch '^(0+|1234567890?|DEFAULT|TOBEFILLED|SYSTEMSERIAL|NONE|NOTAPPLICABLE|NOTSPECIFIED|CHASSISSERIAL|OEM)') {
-  \$n = '$prefixe-' + \$s.Substring([Math]::Max(0, \$s.Length - $((14 - ${#prefixe}))))
-  Set-ItemProperty -LiteralPath 'Registry::HKLM\\SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName' -Name ComputerName -Value \$n
-  Set-ItemProperty -LiteralPath 'Registry::HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters' -Name Hostname -Value \$n
-  Set-ItemProperty -LiteralPath 'Registry::HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters' -Name 'NV Hostname' -Value \$n
-}"
+# Nom du PC : nom-pc.exe (install.bat, dans WinPE) remplace le marqueur par
+# le numéro de série du firmware, ou ComputerName par * si le numéro est
+# inutilisable. Un nom posé dans le registre au passage specialize ne tient
+# pas : le premier démarrage (OOBE) le remplace (DESKTOP-… sans
+# ComputerName, UTILISA-… avec *, postes réels du 15/12).
+nom_pc="$prefixe-%BITS_SERIE%"   # même marqueur dans nom-pc.c
 
 # Logiciels, au passage specialize (compte SYSTEM, avant le premier
 # démarrage) : la carte réseau a son pilote (DriverPaths), le serveur
 # répond en HTTP. liste.txt attendu 2 minutes, puis chaque paquet téléchargé
 # et installé sans question. Un échec n'arrête pas l'installation de
 # Windows ; le journal est C:\Windows\Temp\bits-logiciels.log.
+# Une commande de RunSynchronous est limitée à 259 caractères : le script est
+# rangé dans <BITS> (espace de noms à nous, ignoré par Windows), relu dans la
+# copie que Windows garde du fichier (C:\Windows\Panther\unattend.xml).
 logiciels="\$ProgressPreference = 'SilentlyContinue'
 \$u = '$logiciels_url'
 \$d = 'C:\\Windows\\Temp\\bits-logiciels'
@@ -127,7 +121,7 @@ etape_logiciels=""
 if [[ -n "$logiciels_url" ]]; then
   etape_logiciels='
         <RunSynchronousCommand wcm:action="add">
-          <Order>3</Order>
+          <Order>2</Order>
           <Description>Logiciels du serveur BITS</Description>
           <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([xml](Get-Content -Raw C:\Windows\Panther\unattend.xml)).unattend.BITS.Logiciels"</Path>
         </RunSynchronousCommand>'
@@ -181,7 +175,7 @@ $(international Microsoft-Windows-International-Core-WinPE)
   </settings>
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>*</ComputerName>
+      <ComputerName>$nom_pc</ComputerName>
       <TimeZone>Romance Standard Time</TimeZone>
     </component>
     <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -190,11 +184,6 @@ $(international Microsoft-Windows-International-Core-WinPE)
           <Order>1</Order>
           <Description>Premier demarrage sans reseau ni compte Microsoft</Description>
           <Path>reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f</Path>
-        </RunSynchronousCommand>
-        <RunSynchronousCommand wcm:action="add">
-          <Order>2</Order>
-          <Description>Nom du PC d'apres le numero de serie</Description>
-          <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([xml](Get-Content -Raw C:\Windows\Panther\unattend.xml)).unattend.BITS.Nommage"</Path>
         </RunSynchronousCommand>$etape_logiciels
       </RunSynchronous>
     </component>
@@ -223,9 +212,6 @@ $(international Microsoft-Windows-International-Core)
     </component>
   </settings>
   <BITS xmlns="urn:bits-pxe-server:autounattend">
-    <Nommage>
-$nommage
-    </Nommage>
     <Logiciels>
 $logiciels
     </Logiciels>
