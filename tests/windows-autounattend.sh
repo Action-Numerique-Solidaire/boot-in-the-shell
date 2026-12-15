@@ -3,8 +3,8 @@
 # de Windows 11. Vérifie, pour l'UEFI et le BIOS : XML bien formé, langue,
 # édition (Famille par défaut, Pro sur demande), partition d'installation,
 # compte local, dossier des pilotes réseau, commandes de moins de 260 caractères (limite de
-# RunSynchronous), script de nommage présent ; et le
-# refus d'arguments invalides. Ne remplace pas une installation réelle.
+# RunSynchronous), script de nommage présent, étape des logiciels selon
+# l'url donnée ; et le refus d'arguments invalides. Ne remplace pas une installation réelle.
 #
 # Usage : tests/windows-autounattend.sh            (~1 s, python3 seulement)
 set -Eeuo pipefail
@@ -39,10 +39,27 @@ for chemin in tout("Path"):
     assert len(chemin) < 260, f"commande de {len(chemin)} caractères : {chemin[:60]}…"
 nommage = racine.find("{urn:bits-pxe-server:autounattend}BITS/{urn:bits-pxe-server:autounattend}Nommage").text
 assert "'ANS-'" in nommage and "Length - 11" in nommage, nommage
-assert racine.find(f".//{U}ComputerName") is None, "ComputerName fixe"
+# * : nom aléatoire tiré à l'installation, que le script remplace ; sans
+# ComputerName, l'OOBE tire le sien après le script.
+assert tout("ComputerName") == ["*"], tout("ComputerName")
 # Pilotes réseau : le dossier où install.bat (60-publish-media.sh) les copie.
 pilotes = racine.find(f".//{U}DriverPaths/{U}PathAndCredentials/{U}Path")
 assert pilotes is not None and pilotes.text == "X:\\bits-pilotes", "DriverPaths"
+# Sans url des logiciels : pas d'étape.
+assert not any("BITS.Logiciels" in c for c in tout("Path")), "étape des logiciels sans url"
+EOF
+  "$GEN" "$plateforme" ANS licence http://192.168.42.1/pxe/windows11/logiciels > "$T/$plateforme-logiciels.xml"
+  python3 -I - "$T/$plateforme-logiciels.xml" <<'EOF' || fail "$plateforme : logiciels"
+import sys, xml.etree.ElementTree as ET
+U = "{urn:schemas-microsoft-com:unattend}"
+B = "{urn:bits-pxe-server:autounattend}"
+racine = ET.parse(sys.argv[1]).getroot()
+etapes = [c.find(U + "Path").text for c in racine.iter(U + "RunSynchronousCommand")]
+assert len(etapes) == 3 and "BITS.Logiciels" in etapes[2], etapes
+assert all(len(c) < 260 for c in etapes)
+script = racine.find(f"{B}BITS/{B}Logiciels").text
+assert "$u = 'http://192.168.42.1/pxe/windows11/logiciels'" in script, script
+assert "liste.txt" in script and "/qn" in script, script
 EOF
   "$GEN" "$plateforme" ANS pro > "$T/$plateforme-pro.xml"
   python3 -I - "$T/$plateforme-pro.xml" <<'EOF' || fail "$plateforme : édition Pro"
@@ -70,7 +87,7 @@ EOF
 done
 echo "OK : fichiers de réponses UEFI et BIOS, Famille, Pro et édition de la licence"
 
-for args in "" "uefi" "efi ANS-1" "efi TROPLONG" "efi ANS entreprise"; do
+for args in "" "uefi" "efi ANS-1" "efi TROPLONG" "efi ANS entreprise" "efi ANS pro ftp://x" "efi ANS pro http://x';y"; do
   # shellcheck disable=SC2086
   if "$GEN" $args > /dev/null 2>&1; then fail "arguments acceptés : « $args »"; fi
 done

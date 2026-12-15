@@ -176,7 +176,9 @@ L'installation automatique :
 - n'affiche aucun écran au premier démarrage : pas de compte Microsoft, pas
   de réseau demandé, confidentialité au réglage le plus restrictif ;
 - nomme le PC `ANS-<numéro de série>` (15 caractères au plus) ; si le numéro
-  de série est vide ou générique, Windows garde un nom aléatoire.
+  de série est vide ou générique, Windows garde un nom aléatoire ;
+- installe Firefox et OnlyOffice avant le premier démarrage (voir
+  « Logiciels » ci-dessous).
 
 Windows s'active seul si le PC porte une licence d'origine **de la même
 édition**. Les PC vendus avec Windows 8 ou après ont cette licence inscrite
@@ -210,6 +212,20 @@ dans un nouveau sous-dossier de `/srv/bits-data/windows-pilotes/`, puis
 publier (`bitsctl apply`). L'identifiant de la carte s'obtient sur le poste,
 à l'invite de commandes de WinPE :
 `pnputil /enum-devices /problem | find "VEN_"`.
+
+**Logiciels.** Les entrées automatiques installent Firefox (en français) et
+OnlyOffice. Le serveur télécharge leurs paquets MSI chez Mozilla et chez
+OnlyOffice à la publication, dans `/srv/bits-data/windows-logiciels/`, et
+vérifie chaque semaine s'il en existe une nouvelle version. Le poste les
+télécharge depuis le serveur et les installe à la fin de l'installation de
+Windows, avant le premier démarrage. Si le serveur ne répond pas, Windows
+s'installe sans eux ; le détail est dans `C:\Windows\Temp\bits-logiciels.log`.
+
+Pour ajouter un logiciel, déposer son paquet `.msi` dans
+`/srv/bits-data/windows-logiciels/`, puis publier (`bitsctl apply`). Pour
+retirer Firefox ou OnlyOffice, donner la liste voulue dans
+`/etc/bits-pxe-server/pxe.env`, par exemple `PXE_WINDOWS_LOGICIELS="firefox"`,
+ou `PXE_WINDOWS_LOGICIELS=""` pour aucun.
 
 ---
 

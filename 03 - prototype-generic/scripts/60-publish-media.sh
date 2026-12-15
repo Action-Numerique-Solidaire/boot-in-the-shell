@@ -243,6 +243,54 @@ initrd_pilotes() {
   done
 }
 
+# Logiciels des installations automatiques : paquets MSI rangés dans
+# $logiciels_dir, servis en HTTP, téléchargés et installés par Windows au
+# passage specialize (windows-autounattend.sh), d'après liste.txt.
+# Firefox et OnlyOffice : dernière version des éditeurs, retéléchargée
+# quand le fichier a plus de 7 jours (rien n'est transféré s'il n'a pas
+# changé). Un autre .msi déposé à la main dans $logiciels_dir est installé
+# aussi. Sans accès aux éditeurs, la publication continue avec les paquets
+# déjà là.
+PXE_WINDOWS_LOGICIELS="${PXE_WINDOWS_LOGICIELS-firefox onlyoffice}"
+declare -A LOGICIEL_URL=(
+  [firefox]='https://download.mozilla.org/?product=firefox-msi-latest-ssl&os=win64&lang=fr'
+  [onlyoffice]='https://download.onlyoffice.com/install/desktop/editors/windows/distrib/onlyoffice/DesktopEditors_x64.msi'
+)
+logiciels_dir="$PXE_DATA_MOUNT/windows-logiciels"
+logiciels_prets=no
+# En-tête des fichiers composés OLE, celui de tout .msi.
+est_msi() { [[ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" == d0cf11e0a1b11ae1 ]]; }
+preparer_logiciels() {
+  [[ "$logiciels_prets" == yes ]] && return 0
+  logiciels_prets=yes
+  local l f depuis
+  install -d -m 0755 "$logiciels_dir"
+  for l in "${!LOGICIEL_URL[@]}"; do
+    f="$logiciels_dir/$l.msi"
+    if [[ " $PXE_WINDOWS_LOGICIELS " != *" $l "* ]]; then
+      rm -f "$f"
+      continue
+    fi
+    [[ -n "$(find "$f" -mtime -7 2>/dev/null)" ]] && continue
+    rm -f "$f.tmp"
+    depuis=(); [[ -f "$f" ]] && depuis=(-z "$f")
+    if ! curl -fsSL --connect-timeout 15 "${depuis[@]}" -o "$f.tmp" "${LOGICIEL_URL[$l]}"; then
+      echo "ATTENTION : $l non téléchargé (${LOGICIEL_URL[$l]})." >&2
+    elif [[ ! -s "$f.tmp" && -f "$f" ]]; then
+      touch "$f"   # inchangé chez l'éditeur (304)
+    elif est_msi "$f.tmp"; then
+      mv -f "$f.tmp" "$f"
+    else
+      echo "ATTENTION : $l : le fichier reçu n'est pas un paquet MSI." >&2
+    fi
+    rm -f "$f.tmp"
+  done
+  for l in $PXE_WINDOWS_LOGICIELS; do
+    [[ -n "${LOGICIEL_URL[$l]:-}" ]] || echo "ATTENTION : PXE_WINDOWS_LOGICIELS : « $l » inconnu (firefox, onlyoffice)." >&2
+  done
+  (cd "$logiciels_dir" && find . -maxdepth 1 -type f -name '*.msi' -printf '%f\n' | sort) > "$logiciels_dir/liste.txt"
+}
+
 for line in "${READY[@]}"; do
   IFS='|' read -r _ id type filename _ _ label <<<"$line"
   src="$download_dir/$filename"
@@ -322,6 +370,8 @@ EOF
       # autounattend-pro-<plateforme>.xml).
       preparer_pilotes
       ln -sfn "$pilotes_dir" "$http_dir/pilotes"
+      preparer_logiciels
+      ln -sfn "$logiciels_dir" "$http_dir/logiciels"
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
       windows_bat licence > "$http_dir/install-auto-licence.bat"
@@ -329,12 +379,13 @@ EOF
       licence_exe="$(dirname "$0")/../windows/licence-bios.exe"
       [[ -s "$licence_exe" ]] || die "$licence_exe absent : il est construit avec le paquet (packaging/build-deb.sh)."
       install -m 0644 "$licence_exe" "$http_dir/licence-bios.exe"
+      logiciels_url="http://$PXE_IP/pxe/$id/logiciels"
       for plateforme in efi pcbios; do
-        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" famille \
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" famille "$logiciels_url" \
           > "$http_dir/autounattend-$plateforme.xml"
-        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" pro \
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" pro "$logiciels_url" \
           > "$http_dir/autounattend-pro-$plateforme.xml"
-        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" licence \
+        "$(dirname "$0")/windows-autounattend.sh" "$plateforme" "$WINDOWS_PREFIXE_NOM" licence "$logiciels_url" \
           > "$http_dir/autounattend-licence-$plateforme.xml"
       done
       ;;

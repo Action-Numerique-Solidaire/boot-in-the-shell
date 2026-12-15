@@ -2,7 +2,7 @@
 # Fichier de réponses de l'installation automatique de Windows 11
 # (autounattend.xml), écrit sur la sortie standard.
 #
-#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>] [famille|pro|licence]
+#   windows-autounattend.sh <efi|pcbios> [<préfixe du nom des PC>] [famille|pro|licence] [<url des logiciels>]
 #
 # efi ou pcbios : valeur de ${platform} dans iPXE ; seul le partitionnement
 # change (GPT pour l'UEFI, MBR pour le BIOS).
@@ -12,6 +12,9 @@
 # remplace dans WinPE par la clé du firmware (table ACPI MSDM). Le programme
 # d'installation en déduit l'édition. Sans clé dans le firmware,
 # install-auto-licence.bat s'arrête avant d'effacer quoi que ce soit.
+# url des logiciels : dossier HTTP du serveur où liste.txt nomme les paquets
+# MSI à installer (60-publish-media.sh, preparer_logiciels) ; sans elle,
+# aucun logiciel n'est ajouté.
 #
 # Ce que fait l'installation, sans aucune question :
 #   - français partout : installation, Windows, clavier AZERTY, fuseau horaire
@@ -27,14 +30,18 @@
 #     plus restrictif) ;
 #   - pilotes réseau de X:\bits-pilotes (install.bat) ajoutés à Windows ;
 #   - nom du PC : <préfixe>-<numéro de série du firmware>, 15 caractères au
-#     plus ; nom aléatoire de Windows si le numéro est absent ou générique.
+#     plus ; nom aléatoire de Windows si le numéro est absent ou générique ;
+#   - logiciels de liste.txt (Firefox, OnlyOffice) installés avant le premier
+#     démarrage, si le serveur est joignable.
 set -Eeuo pipefail
 
 plateforme="${1:-}"
 prefixe="${2:-ANS}"
 edition="${3:-famille}"
+logiciels_url="${4:-}"
 [[ "$plateforme" == efi || "$plateforme" == pcbios ]] || { echo "usage : $0 <efi|pcbios> [<préfixe>] [famille|pro|licence]" >&2; exit 2; }
 [[ "$prefixe" =~ ^[A-Za-z0-9]{1,6}$ ]] || { echo "préfixe : 1 à 6 lettres ou chiffres" >&2; exit 2; }
+[[ -z "$logiciels_url" || "$logiciels_url" =~ ^http://[A-Za-z0-9.:/_-]+$ ]] || { echo "url des logiciels : http://…" >&2; exit 2; }
 
 # Nom de l'image dans install.wim (wiminfo) et clé générique de cette édition.
 case "$edition" in
@@ -77,9 +84,11 @@ else
 fi
 
 # Nom du PC, posé au passage specialize dans le registre (ComputerName et
-# nom d'hôte TCP/IP), pris en compte au redémarrage qui suit. Pas de
-# ComputerName dans ce fichier : Windows tire un nom aléatoire, gardé si le
-# numéro de série est inutilisable.
+# nom d'hôte TCP/IP), pris en compte au redémarrage qui suit. ComputerName
+# vaut * : le programme d'installation tire un nom aléatoire, gardé si le
+# numéro de série est inutilisable. Sans ComputerName, c'est le premier
+# démarrage (OOBE) qui tire ce nom, après specialize, et remplace le nôtre
+# (« Setting computer name to [DESKTOP-…] », setupact.log, labo du 15/12).
 # Une commande de RunSynchronous est limitée à 259 caractères : le script est
 # rangé dans <BITS> (espace de noms à nous, ignoré par Windows), relu dans la
 # copie que Windows garde du fichier (C:\Windows\Panther\unattend.xml).
@@ -90,6 +99,39 @@ if (\$s.Length -ge 3 -and \$s -notmatch '^(0+|1234567890?|DEFAULT|TOBEFILLED|SYS
   Set-ItemProperty -LiteralPath 'Registry::HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters' -Name Hostname -Value \$n
   Set-ItemProperty -LiteralPath 'Registry::HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters' -Name 'NV Hostname' -Value \$n
 }"
+
+# Logiciels, au passage specialize (compte SYSTEM, avant le premier
+# démarrage) : la carte réseau a son pilote (DriverPaths), le serveur
+# répond en HTTP. liste.txt attendu 2 minutes, puis chaque paquet téléchargé
+# et installé sans question. Un échec n'arrête pas l'installation de
+# Windows ; le journal est C:\Windows\Temp\bits-logiciels.log.
+logiciels="\$ProgressPreference = 'SilentlyContinue'
+\$u = '$logiciels_url'
+\$d = 'C:\\Windows\\Temp\\bits-logiciels'
+\$j = 'C:\\Windows\\Temp\\bits-logiciels.log'
+New-Item -ItemType Directory -Force \$d | Out-Null
+\$l = \$null
+for (\$i = 0; \$i -lt 24 -and \$null -eq \$l; \$i++) {
+  try { \$l = (Invoke-WebRequest -UseBasicParsing \"\$u/liste.txt\").Content } catch { Start-Sleep 5 }
+}
+if (\$null -eq \$l) { Add-Content \$j \"\$u/liste.txt injoignable\" }
+foreach (\$m in (\"\$l\" -split '\\r?\\n' | Where-Object { \$_ })) {
+  try {
+    Invoke-WebRequest -UseBasicParsing \"\$u/\$m\" -OutFile \"\$d\\\$m\"
+    \$p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList \"/i \`\"\$d\\\$m\`\" /qn /norestart\"
+    Add-Content \$j \"\$m : msiexec \$(\$p.ExitCode)\"
+  } catch { Add-Content \$j \"\$m : \$_\" }
+  Remove-Item -Force \"\$d\\\$m\" -ErrorAction SilentlyContinue
+}"
+etape_logiciels=""
+if [[ -n "$logiciels_url" ]]; then
+  etape_logiciels='
+        <RunSynchronousCommand wcm:action="add">
+          <Order>3</Order>
+          <Description>Logiciels du serveur BITS</Description>
+          <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([xml](Get-Content -Raw C:\Windows\Panther\unattend.xml)).unattend.BITS.Logiciels"</Path>
+        </RunSynchronousCommand>'
+fi
 
 international() {  # international <composant>
   cat <<EOF
@@ -139,6 +181,7 @@ $(international Microsoft-Windows-International-Core-WinPE)
   </settings>
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <ComputerName>*</ComputerName>
       <TimeZone>Romance Standard Time</TimeZone>
     </component>
     <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -152,7 +195,7 @@ $(international Microsoft-Windows-International-Core-WinPE)
           <Order>2</Order>
           <Description>Nom du PC d'apres le numero de serie</Description>
           <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([xml](Get-Content -Raw C:\Windows\Panther\unattend.xml)).unattend.BITS.Nommage"</Path>
-        </RunSynchronousCommand>
+        </RunSynchronousCommand>$etape_logiciels
       </RunSynchronous>
     </component>
   </settings>
@@ -183,6 +226,9 @@ $(international Microsoft-Windows-International-Core)
     <Nommage>
 $nommage
     </Nommage>
+    <Logiciels>
+$logiciels
+    </Logiciels>
   </BITS>
 </unattend>
 EOF
