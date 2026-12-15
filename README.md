@@ -194,6 +194,23 @@ viennent de la même ISO de Microsoft : il n'y a rien de plus à télécharger.
 Le partage Samba est en lecture seule, réservé au réseau des postes, avec un
 compte dédié : Windows 11 refuse les partages ouverts en invité.
 
+**Pilotes réseau.** L'environnement d'installation de Windows (WinPE) n'a pas
+le pilote de toutes les cartes réseau. Sans lui, le poste démarre en PXE, puis
+affiche « ECHEC : partage … injoignable » et `ipconfig` ne montre aucune
+carte. C'est le cas des cartes Intel I219 récentes, par exemple sur les
+ThinkPad à processeur Intel de 11e génération. À la publication d'une image
+Windows, le serveur télécharge donc le paquet de pilotes Ethernet d'Intel
+(gigabit et 2,5 Gbit/s, version fixée et contrôlée par son empreinte). Il
+le range dans `/srv/bits-data/windows-pilotes/intel/`. Les quatre entrées
+chargent ces pilotes dans WinPE, et les entrées automatiques les ajoutent au
+Windows installé, qui a ainsi le réseau dès le premier démarrage.
+
+Pour une autre carte, déposer ses fichiers (`.inf`, `.sys`, `.cat`…, à plat)
+dans un nouveau sous-dossier de `/srv/bits-data/windows-pilotes/`, puis
+publier (`bitsctl apply`). L'identifiant de la carte s'obtient sur le poste,
+à l'invite de commandes de WinPE :
+`pnputil /enum-devices /problem | find "VEN_"`.
+
 ---
 
 ## Composition du serveur

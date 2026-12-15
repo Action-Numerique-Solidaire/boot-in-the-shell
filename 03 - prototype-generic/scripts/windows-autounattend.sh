@@ -25,6 +25,7 @@
 #   - compte local « Utilisateur », administrateur, sans mot de passe ; aucun
 #     écran au premier démarrage (pas de compte Microsoft, confidentialité au
 #     plus restrictif) ;
+#   - pilotes réseau de X:\bits-pilotes (install.bat) ajoutés à Windows ;
 #   - nom du PC : <préfixe>-<numéro de série du firmware>, 15 caractères au
 #     plus ; nom aléatoire de Windows si le numéro est absent ou générique.
 set -Eeuo pipefail
@@ -127,6 +128,13 @@ $(international Microsoft-Windows-International-Core-WinPE)
         <AcceptEula>true</AcceptEula>
         <ProductKey><Key>$CLE</Key><WillShowUI>OnError</WillShowUI></ProductKey>
       </UserData>
+    </component>
+    <!-- Pilotes réseau rangés là par install.bat : ajoutés au Windows installé,
+         qui a ainsi la carte réseau dès le premier démarrage. -->
+    <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DriverPaths>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="1"><Path>X:\bits-pilotes</Path></PathAndCredentials>
+      </DriverPaths>
     </component>
   </settings>
   <settings pass="specialize">

@@ -2,7 +2,7 @@
 # windows-autounattend.sh : fichier de réponses de l'installation automatique
 # de Windows 11. Vérifie, pour l'UEFI et le BIOS : XML bien formé, langue,
 # édition (Famille par défaut, Pro sur demande), partition d'installation,
-# compte local, commandes de moins de 260 caractères (limite de
+# compte local, dossier des pilotes réseau, commandes de moins de 260 caractères (limite de
 # RunSynchronous), script de nommage présent ; et le
 # refus d'arguments invalides. Ne remplace pas une installation réelle.
 #
@@ -40,6 +40,9 @@ for chemin in tout("Path"):
 nommage = racine.find("{urn:bits-pxe-server:autounattend}BITS/{urn:bits-pxe-server:autounattend}Nommage").text
 assert "'ANS-'" in nommage and "Length - 11" in nommage, nommage
 assert racine.find(f".//{U}ComputerName") is None, "ComputerName fixe"
+# Pilotes réseau : le dossier où install.bat (60-publish-media.sh) les copie.
+pilotes = racine.find(f".//{U}DriverPaths/{U}PathAndCredentials/{U}Path")
+assert pilotes is not None and pilotes.text == "X:\\bits-pilotes", "DriverPaths"
 EOF
   "$GEN" "$plateforme" ANS pro > "$T/$plateforme-pro.xml"
   python3 -I - "$T/$plateforme-pro.xml" <<'EOF' || fail "$plateforme : édition Pro"

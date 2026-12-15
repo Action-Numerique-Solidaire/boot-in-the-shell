@@ -20,9 +20,19 @@ WINDOWS_PREFIXE_NOM="${PXE_WINDOWS_PREFIXE_NOM:-ANS}"
 # licence : la même, seulement si le firmware porte une licence Windows
 # (licence-bios.exe), sinon rien n'est effacé.
 windows_bat() {
-  local setup='Z:\setup.exe'
+  local setup='Z:\setup.exe' p
   {
     echo '@echo off'
+    # Pilotes réseau (voir preparer_pilotes) : déposés par wimboot dans
+    # System32, copiés dans X:\bits-pilotes (le dossier que le fichier de
+    # réponses donne au programme d'installation), chargés avant wpeinit.
+    # copy et non move : drvload ne lit pas un fichier déplacé de ceux de
+    # wimboot (erreur 0x8007001e, labo du 15/12).
+    echo 'md X:\bits-pilotes 2>nul'
+    for p in "${pilotes[@]}"; do
+      echo "copy /y %SYSTEMROOT%\\System32\\${p##*/} X:\\bits-pilotes\\ >nul"
+    done
+    echo 'for %%f in (X:\bits-pilotes\*.inf) do drvload %%f >nul 2>&1'
     echo 'echo BITS : initialisation du reseau...'
     echo 'wpeinit'
     echo 'wpeutil WaitForNetwork >nul'
@@ -177,6 +187,62 @@ mount_iso() {
 # chaque fois n'apporte rien.
 up_to_date() { [[ "$(cat "$1/.source-sha256" 2>/dev/null)" == "$2" ]]; }
 
+# Pilotes réseau de WinPE. boot.wim n'a pas celui des cartes Intel I219
+# récentes (ThinkPad à processeur Intel de 11e génération, PCI 8086:15FC,
+# 15/12) : WinPE démarre sans carte réseau et n'atteint pas le partage.
+# Windows 11 le reçoit par Windows Update ; install.wim ne l'a pas non plus.
+# Le paquet Intel (gigabit et 2,5 Gbit/s, dossiers W11) est téléchargé
+# une fois, contrôlé par son empreinte, et vidé dans $pilotes_dir/intel.
+# Un autre pilote s'ajoute dans un sous-dossier de $pilotes_dir (fichiers
+# .inf, .sys, .cat… à plat). Chaque fichier est servi à wimboot, qui le
+# dépose dans System32 : les noms doivent être uniques, et wimboot n'accepte
+# que 63 fichiers en tout. Sans accès à Intel, la publication continue
+# sans ce pilote.
+PILOTES_INTEL_URL="${PILOTES_INTEL_URL:-https://downloadmirror.intel.com/931390/Wired_driver_31.3_x64.zip}"
+PILOTES_INTEL_SHA256="${PILOTES_INTEL_SHA256:-a37d947825012859eb30a8a2d9f5f9fd5e5fa3b1dbe2df75272af8aae44b8ccb}"
+pilotes_dir="$PXE_DATA_MOUNT/windows-pilotes"
+pilotes=()
+pilotes_prets=no
+preparer_pilotes() {
+  [[ "$pilotes_prets" == yes ]] && return 0
+  pilotes_prets=yes
+  local zip="$download_dir/${PILOTES_INTEL_URL##*/}" p
+  install -d -m 0755 "$pilotes_dir"
+  if ! up_to_date "$pilotes_dir/intel" "$PILOTES_INTEL_SHA256"; then
+    if [[ ! -f "$zip" ]] || ! printf '%s  %s\n' "$PILOTES_INTEL_SHA256" "$zip" | sha256sum -c --status -; then
+      curl -fsSL -o "$zip.tmp" "$PILOTES_INTEL_URL" && mv -f "$zip.tmp" "$zip" || rm -f "$zip.tmp"
+    fi
+    if [[ -f "$zip" ]] && printf '%s  %s\n' "$PILOTES_INTEL_SHA256" "$zip" | sha256sum -c --status -; then
+      rm -rf "${pilotes_dir:?}/intel"
+      install -d -m 0755 "$pilotes_dir/intel"
+      # Chemins à barres obliques inverses dans l'archive : unzip les
+      # convertit mais sort en erreur.
+      python3 -I - "$zip" "$pilotes_dir/intel" <<'PYFIN'
+import os, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for i in z.infolist():
+    n = i.filename.replace("\\", "/")
+    if n.startswith(("PRO1000/Winx64/W11/", "PRO2500/Winx64/W11/")) and not n.endswith(("/", ".txt")):
+        with open(os.path.join(sys.argv[2], os.path.basename(n)), "wb") as f:
+            f.write(z.read(i))
+PYFIN
+      printf '%s' "$PILOTES_INTEL_SHA256" > "$pilotes_dir/intel/.source-sha256"
+    else
+      echo "ATTENTION : pilotes Intel non obtenus ($PILOTES_INTEL_URL) : WinPE sans pilote réseau Intel I219 récent." >&2
+    fi
+  fi
+  mapfile -t pilotes < <(cd "$pilotes_dir" && find . -mindepth 2 -maxdepth 2 -type f ! -name '.*' | sed 's#^\./##' | sort)
+  p="$(printf '%s\n' "${pilotes[@]##*/}" | sort | uniq -di | head -1)"
+  [[ -z "$p" ]] || die "Pilotes Windows : $p présent dans deux dossiers de $pilotes_dir."
+  (( ${#pilotes[@]} <= 50 )) || die "Pilotes Windows : ${#pilotes[@]} fichiers dans $pilotes_dir, 50 au plus (limite de wimboot)."
+}
+initrd_pilotes() {
+  local p
+  for p in "${pilotes[@]}"; do
+    echo "initrd --name ${p##*/} http://$PXE_IP/pxe/$1/pilotes/$p ${p##*/}"
+  done
+}
+
 for line in "${READY[@]}"; do
   IFS='|' read -r _ id type filename _ _ label <<<"$line"
   src="$download_dir/$filename"
@@ -254,6 +320,8 @@ EOF
       # de réponses (windows-autounattend.sh, une variante UEFI et une BIOS
       # par édition : Famille dans autounattend-<plateforme>.xml, Pro dans
       # autounattend-pro-<plateforme>.xml).
+      preparer_pilotes
+      ln -sfn "$pilotes_dir" "$http_dir/pilotes"
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
       windows_bat licence > "$http_dir/install-auto-licence.bat"
@@ -482,6 +550,7 @@ EOF
         # placé après l'adresse n'est qu'un argument ; sans --name, le nom
         # est celui de l'adresse, et install-auto-licence.bat n'arrivait pas
         # en install.bat (« install.bat n'est pas reconnu », 13/12).
+        # Les pilotes réseau suivent (preparer_pilotes).
         cat <<EOF
 :$id
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
@@ -490,6 +559,7 @@ initrd --name boot.sdi http://$PXE_IP/pxe/$id/media/boot/boot.sdi boot.sdi
 initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install.bat install.bat
+$(initrd_pilotes "$id")
 boot || goto failed
 :$id-auto
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
@@ -499,6 +569,7 @@ initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-\${platform}.xml autounattend.xml
+$(initrd_pilotes "$id")
 boot || goto failed
 :$id-auto-pro
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
@@ -508,6 +579,7 @@ initrd --name boot.wim http://$PXE_IP/pxe/$id/media/sources/boot.wim boot.wim
 initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto.bat install.bat
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-pro-\${platform}.xml autounattend.xml
+$(initrd_pilotes "$id")
 boot || goto failed
 :$id-auto-licence
 kernel http://$PXE_IP/pxe/$id/wimboot quiet
@@ -518,6 +590,7 @@ initrd --name winpeshl.ini http://$PXE_IP/pxe/$id/winpeshl.ini winpeshl.ini
 initrd --name install.bat http://$PXE_IP/pxe/$id/install-auto-licence.bat install.bat
 initrd --name licence-bios.exe http://$PXE_IP/pxe/$id/licence-bios.exe licence-bios.exe
 initrd --name autounattend.xml http://$PXE_IP/pxe/$id/autounattend-licence-\${platform}.xml autounattend.xml
+$(initrd_pilotes "$id")
 boot || goto failed
 EOF
         ;;
