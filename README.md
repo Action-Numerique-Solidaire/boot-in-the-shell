@@ -270,7 +270,7 @@ même vérification hebdomadaire que pour Windows ; la liste se règle par
 | `bits-web` (paquet) | interface web : un service Python sans dépendance, derrière nginx ; il ne peut lancer que quatre commandes `bitsctl` (activer, désactiver, télécharger, publier) |
 | `bitsctl` | pilotage en ligne de commande : `status`, `apply`, `media list`, `media enable <id>`, `media download <id>`, `log -f` |
 | Étapes de publication | `00` contrôle de la configuration, `10` prérequis, `20` disque de données, `30` réseau, `40` téléchargement, `50` chargeurs iPXE, `60` menu et partages, `70` activation et contrôle des services |
-| Mises à jour | unattended-upgrades installe chaque jour les correctifs de Debian et les nouvelles versions de BITS |
+| Mises à jour | unattended-upgrades installe chaque jour les correctifs de Debian et les nouvelles versions de BITS ; l'interface web affiche la version du serveur et, quand le dépôt en a une plus récente, un bouton « Mettre à jour le serveur » (installation, puis publication ; confirmation demandée si des postes lisent une image) |
 
 ---
 

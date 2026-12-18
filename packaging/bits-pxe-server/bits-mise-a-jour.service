@@ -1,0 +1,10 @@
+[Unit]
+Description=BITS : mise à jour des paquets BITS, puis publication
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Dans sa propre unité : la mise à jour redémarre bits-web, qui l'a lancée.
+ExecStart=/usr/sbin/bitsctl update
+TimeoutStartSec=0

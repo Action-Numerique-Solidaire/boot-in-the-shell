@@ -18,6 +18,10 @@
 #                                  télécharger, avec un lien obtenu dans un
 #                                  navigateur (Microsoft refuse d'en fournir
 #                                  un au serveur)
+#   bitsctl update                 installer la dernière version des paquets
+#                                  BITS (bits-pxe-server, bits-web) et publier
+#                                  si elle a changé ; --arriere-plan le lance
+#                                  dans bits-mise-a-jour.service
 #   bitsctl log [-f]               journal de la dernière opération
 #
 # Les journaux sont gardés dans /var/log/bits/ ; derniere.log désigne celui de
@@ -38,7 +42,7 @@ LOCK=/run/bits-apply.lock
 # shellcheck source=/dev/null
 source "$SCRIPTS/lib/common.sh"
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 etat_service() {
   local s="$1" a e
@@ -252,6 +256,41 @@ noter_versions_publiees() {
   mv -f "$STATE_DIR/versions-publiees.tmp" "$STATE_DIR/versions-publiees"
 }
 
+# Mise à jour des paquets BITS, d'ordinaire faite chaque nuit par
+# unattended-upgrades : ici à la demande (bouton de l'interface web).
+cmd_update() {
+  local logf rc avant apres
+  require_root
+  prendre_verrou
+  logf="$(nouveau_journal mise-a-jour)"
+  avant="$(dpkg-query -W -f '${Version}' bits-pxe-server 2>/dev/null || true)"
+  set +e
+  {
+    echo "=== apt-get update ==="
+    apt-get -q -o DPkg::Lock::Timeout=300 update &&
+      echo && echo "=== bits-pxe-server et bits-web ===" &&
+      DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout=300 \
+        -o Dpkg::Options::=--force-confold install --only-upgrade bits-pxe-server bits-web
+  } 2>&1 | tee -a "$logf"
+  rc=${PIPESTATUS[0]}
+  set -e
+  find "$LOG_DIR" -maxdepth 1 -name 'mise-a-jour-*.log' | sort | head -n -30 | xargs -r rm -f
+  # Verrou rendu : le postinst a demandé une publication (bits-sync), qui
+  # l'attend.
+  exec 9>&-
+  if [[ $rc -ne 0 ]]; then
+    echo "ÉCHEC de la mise à jour (code $rc). Journal : $logf" | tee -a "$logf"
+    return "$rc"
+  fi
+  apres="$(dpkg-query -W -f '${Version}' bits-pxe-server)"
+  if [[ "$apres" == "$avant" ]]; then
+    echo "Déjà à jour : $apres. Journal : $logf" | tee -a "$logf"
+    return 0
+  fi
+  echo "Mise à jour réussie : $avant → $apres. Publication à la suite. Journal : $logf" | tee -a "$logf"
+  systemctl restart --no-block bits-sync.service
+}
+
 cmd_enable() {
   require_root
   systemctl enable bits-sync.service bits-lan.service
@@ -283,6 +322,16 @@ case "${1:-}" in
   enable)  cmd_enable ;;
   disable) cmd_disable ;;
   log)     shift; cmd_log "$@" ;;
+  update)
+    case "${2:-}:$#" in
+      :1)                cmd_update ;;
+      --arriere-plan:2)
+        require_root
+        systemctl start --no-block bits-mise-a-jour.service
+        echo "Mise à jour lancée : bitsctl log -f" ;;
+      *)                 usage ;;
+    esac
+    ;;
   media)
     # Nombre d'arguments exact : sudo accorde « bitsctl media … * » à
     # l'interface web, un argument en trop doit être refusé, pas ignoré.

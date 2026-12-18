@@ -6,8 +6,8 @@ d'en désactiver, et lance la publication (« bitsctl apply ») en suivant son
 journal en direct.
 
 Le service tourne sans privilège (utilisateur bits-web). Il lit l'état dans
-les fichiers de bits-pxe-server et ne passe par sudo que pour trois commandes,
-les seules que /etc/sudoers.d/bits-web lui accorde :
+les fichiers de bits-pxe-server et ne passe par sudo que pour les commandes
+ci-dessous, les seules que /etc/sudoers.d/bits-web lui accorde :
 
     bitsctl media enable <id>
     bitsctl media disable <id>
@@ -15,6 +15,7 @@ les seules que /etc/sudoers.d/bits-web lui accorde :
     bitsctl media download --arriere-plan <id> --lien <url> [<sha256>]
                                                    (image Microsoft, lien collé)
     systemctl start --no-block bits-sync.service   (publier)
+    bitsctl update --arriere-plan                  (mettre à jour les paquets BITS)
 
 La publication passe par bits-sync.service, la même unité qu'au démarrage,
 et non par un processus fils : elle tourne ainsi dans sa propre unité, et un
@@ -316,6 +317,8 @@ def operation_en_cours():
     m = re.match(r"telechargement-([a-z0-9][a-z0-9._-]*)-\d{8}-\d{6}\.log$", nom)
     if m:
         return {"type": "téléchargement", "id": m.group(1)}
+    if nom.startswith("mise-a-jour-"):
+        return {"type": "mise à jour", "id": None}
     return {"type": "publication", "id": None}
 
 
@@ -412,6 +415,74 @@ def journal(depuis):
         "fin": depuis + len(texte),
         "texte": texte.decode("utf-8", "replace"),
     }
+
+
+# --- logiciel du serveur -----------------------------------------------------------
+#
+# Version installée des paquets BITS (dpkg) et dernière version du dépôt apt,
+# lue directement dans son index Packages : apt-cache ne la connaît qu'après
+# le « apt-get update » quotidien.
+
+PAQUETS = ("bits-pxe-server", "bits-web")
+SOURCES_BITS = os.environ.get("BITS_SOURCES", "/etc/apt/sources.list.d/bits.list")
+DEPOT_RE = re.compile(r"^deb\s+(?:\[[^\]]*\]\s+)?(https?://\S+?)/?\s+\./\s*$")
+_logiciel_lock = threading.Lock()
+_logiciel = {}
+
+
+def versions_installees():
+    try:
+        sortie = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *PAQUETS],
+                                capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return dict(l.split(" ", 1) for l in sortie.splitlines() if " " in l)
+
+
+def plus_recente(a, b):
+    """Vrai si la version a est plus récente que b (ordre de dpkg)."""
+    try:
+        return subprocess.run(["dpkg", "--compare-versions", a, "gt", b], timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return a != b
+
+
+def logiciel(forcer=False):
+    installees = versions_installees()
+    with _logiciel_lock:
+        if forcer or time.time() - _logiciel.get("instant", 0) > 900:
+            depot, disponibles, erreur = None, {}, None
+            try:
+                with open(SOURCES_BITS, encoding="utf-8") as f:
+                    depot = next((m.group(1) for m in map(DEPOT_RE.match, f) if m), None)
+                if not depot:
+                    raise ValueError(f"aucune ligne « deb … ./ » dans {SOURCES_BITS}")
+                with urllib.request.urlopen(depot + "/Packages", timeout=15) as r:
+                    texte = r.read(1 << 20).decode("utf-8", "replace")
+                for bloc in texte.split("\n\n"):
+                    champs = dict(l.split(": ", 1) for l in bloc.splitlines() if ": " in l)
+                    nom, version = champs.get("Package"), champs.get("Version")
+                    if nom in PAQUETS and version and (nom not in disponibles or plus_recente(version, disponibles[nom])):
+                        disponibles[nom] = version
+            except (OSError, ValueError) as e:
+                erreur = f"dépôt injoignable : {e}"
+            _logiciel.update(instant=time.time(), depot=depot, disponibles=disponibles, erreur=erreur,
+                             verifie_le=time.strftime("%Y-%m-%d %H:%M"))
+        info = dict(_logiciel)
+    del info["instant"]
+    info["installees"] = installees
+    info["a_jour"] = None if info["erreur"] or not installees else not any(
+        p in installees and plus_recente(v, installees[p]) for p, v in info["disponibles"].items())
+    return info
+
+
+def postes_au_travail():
+    """Postes présents qui lisent une image sur le serveur (racine NFS ou
+    support Windows) : une publication pourrait les interrompre."""
+    with _postes_lock:
+        return [{"ip": p["ip"], "nom": p.get("nom"), "image": p.get("image")}
+                for p in _postes["connectes"].values()
+                if p["connexions"] and time.time() - p["vu"] < 60]
 
 
 # --- actions -------------------------------------------------------------------
@@ -745,9 +816,12 @@ def _suivre_postes(lecteur, baux_vus, sondes):
                 p["connexions"].remove(port)
                 _evenement(p, maintenant, ferme)
                 change = True
-        if actives or etat_arp in VIVANT:
+        # Une connexion ouverte ne suffit pas : celle d'un poste éteint sans
+        # la fermer reste « établie » côté serveur pendant plus d'une heure.
+        # Il faut aussi que le poste réponde encore à l'ARP.
+        if etat_arp in VIVANT or (actives and etat_arp not in ("FAILED", "INCOMPLETE")):
             p["vu"] = maintenant
-        elif etat_arp in ("STALE", "") and sondes.get(ip, 0) < maintenant - 20:
+        if etat_arp in ("STALE", "") and sondes.get(ip, 0) < maintenant - 20:
             # Entrée ARP vieillie ou effacée : un datagramme force une requête ARP.
             sondes[ip] = maintenant
             try:
@@ -879,6 +953,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.OK, etat())
         if url.path == "/api/postes":
             return self._json(HTTPStatus.OK, postes())
+        if url.path == "/api/logiciel":
+            forcer = parse_qs(url.query).get("forcer", ["0"])[0] == "1"
+            return self._json(HTTPStatus.OK, logiciel(forcer))
         if url.path == "/api/journal":
             try:
                 depuis = max(0, int(parse_qs(url.query).get("depuis", ["0"])[0]))
@@ -965,6 +1042,25 @@ class Gestionnaire(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json(HTTPStatus.BAD_REQUEST, {"erreur": str(e)})
             return self._json(HTTPStatus.OK, {"poste": cle})
+
+        if url.path == "/api/logiciel/mettre-a-jour":
+            # Des postes en cours : il faut le confirmer (« confirme »).
+            travail = postes_au_travail()
+            if travail and corps.get("confirme") is not True:
+                return self._json(HTTPStatus.CONFLICT, {"erreur": f"{len(travail)} poste(s) en cours", "postes": travail})
+            with _apply_lock:
+                if publication_en_cours():
+                    return self._json(HTTPStatus.CONFLICT, {"erreur": "une opération est déjà en cours"})
+                code, sortie = bitsctl("update", "--arriere-plan")
+                if code != 0:
+                    return self._json(HTTPStatus.BAD_REQUEST, {"erreur": sortie})
+                for _ in range(30):
+                    if publication_en_cours():
+                        break
+                    time.sleep(0.1)
+            with _logiciel_lock:
+                _logiciel.clear()
+            return self._json(HTTPStatus.ACCEPTED, {"message": sortie})
 
         if url.path == "/api/appliquer":
             refus = lancer_publication()

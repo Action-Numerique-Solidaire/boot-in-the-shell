@@ -40,6 +40,10 @@
   }
   .bandeau .statut { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .bandeau .message { color: var(--discret); font-size: 13px; overflow-wrap: anywhere; }
+  .logiciel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 2px 0;
+              color: var(--discret); font-size: 13px; }
+  .logiciel code { color: var(--texte); }
+  .logiciel button { padding: 4px 10px; font-size: 13px; }
   button {
     font: inherit; border-radius: 8px; border: 1px solid var(--bord); background: var(--carte);
     color: var(--texte); padding: 8px 14px; cursor: pointer;
@@ -134,6 +138,10 @@
     </div>
     <button class="primaire" id="appliquer" disabled>Appliquer au PXE</button>
   </section>
+  <div class="logiciel" aria-live="polite">
+    <span id="logiciel">Logiciel du serveur…</span>
+    <button id="mettre-a-jour" hidden>Mettre à jour le serveur</button>
+  </div>
 
   <nav class="onglets" role="tablist">
     <button role="tab" id="onglet-images" aria-controls="panneau-images" aria-selected="true">Images</button>
@@ -173,6 +181,8 @@
     Pour une image téléchargée, le serveur vérifie s'il en existe une version plus récente
     (Killbit en publie une à chaque construction) : « Mettre à jour » la télécharge, la vérifie et,
     si l'image est servie, la publie aussitôt.<br>
+    « Mettre à jour le serveur » installe la dernière version de BITS, que le serveur installe aussi
+    seul chaque nuit, puis republie. Pendant la mise à jour, la page est injoignable quelques secondes.<br>
     Windows : Microsoft ne publie que des liens valables 24 h et refuse de les fournir au serveur.
     Le lien est obtenu dans un navigateur puis collé dans la carte Windows (étapes affichées dans
     la carte). L'ISO est vérifiée avec l'empreinte publiée sur la page de Microsoft.</p>
@@ -401,7 +411,7 @@ function rendre(etat) {
     const cible = etat.medias.find((m) => m.id === op.id);
     statut = op.type === "téléchargement"
       ? "Téléchargement de " + (cible ? cible.libelle : op.id) + " (sans publication)…"
-      : "Publication en cours…";
+      : op.type === "mise à jour" ? "Mise à jour du logiciel du serveur…" : "Publication en cours…";
     const enTelech = etat.medias.find((m) => m.en_telechargement != null);
     if (enTelech) message = enTelech.libelle + " : " + octets(enTelech.en_telechargement) + " téléchargés";
   } else if (aPublier) {
@@ -450,6 +460,7 @@ async function rafraichir() {
     rendre(await r.json());
     await lireJournal();
     await lirePostes();
+    await lireLogiciel(false);
     $("erreur").textContent = "";
   } catch (e) {
     $("erreur").textContent = "Serveur injoignable : " + e.message;
@@ -498,6 +509,48 @@ $("appliquer").addEventListener("click", async () => {
     $("erreur").textContent = "";
   } catch (e) { $("erreur").textContent = e.message; }
   const r = await fetch("/api/etat", { cache: "no-store" }); rendre(await r.json());
+});
+
+// --- logiciel du serveur ----------------------------------------------------------
+let logicielLu = 0;
+async function lireLogiciel(forcer) {
+  if (!forcer && Date.now() - logicielLu < 60000) return;
+  logicielLu = Date.now();
+  const l = await (await fetch("/api/logiciel" + (forcer ? "?forcer=1" : ""), { cache: "no-store" })).json();
+  const installee = l.installees["bits-pxe-server"], dispo = l.disponibles["bits-pxe-server"];
+  const t = $("logiciel");
+  t.textContent = "";
+  const c = document.createElement("code"); c.textContent = installee || "?";
+  t.append("Logiciel du serveur ", c);
+  if (l.erreur) t.append(" · dernière version inconnue (" + l.erreur + ")");
+  else if (l.a_jour) t.append(" · à jour (vérifié le " + l.verifie_le + ")");
+  else {
+    const d = document.createElement("code"); d.textContent = dispo || "?";
+    t.append(" · version ", d, " disponible");
+  }
+  const b = $("mettre-a-jour");
+  b.hidden = l.a_jour !== false;
+  b.disabled = !!(dernierEtat && dernierEtat.publication.en_cours);
+}
+
+$("mettre-a-jour").addEventListener("click", async () => {
+  const b = $("mettre-a-jour");
+  b.disabled = true;
+  try {
+    let r = await fetch("/api/logiciel/mettre-a-jour", { method: "POST", headers: ENTETES, body: "{}" });
+    let j = await r.json().catch(() => ({}));
+    if (r.status === 409 && j.postes) {
+      const liste = j.postes.map((p) => (p.nom || p.ip) + (p.image ? " (" + p.image + ")" : "")).join(", ");
+      if (!confirm(j.postes.length + " poste(s) lisent une image sur le serveur : " + liste +
+                   ".\nLa publication qui suit la mise à jour peut interrompre leur démarrage ou leur installation." +
+                   "\nMettre à jour quand même ?")) { b.disabled = false; return; }
+      j = await poster("/api/logiciel/mettre-a-jour", { confirme: true });
+    } else if (!r.ok) throw new Error(j.erreur || r.statusText);
+    journalPos = 0; journalTexte = ""; journalNom = null;
+    $("volet-journal").open = true;
+    $("erreur").textContent = "";
+    logicielLu = 0;
+  } catch (e) { $("erreur").textContent = e.message; b.disabled = false; }
 });
 
 // --- postes ---------------------------------------------------------------------

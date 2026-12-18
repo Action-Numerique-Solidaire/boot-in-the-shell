@@ -219,6 +219,8 @@ assert p[\"etat\"] == \"Killbit : Effacement\" and p[\"rapport\"][\"progression\
   runuser -u bits-web -- sudo -n -l /usr/bin/systemctl start --no-block bits-sync.service >/dev/null || fail "9 : lancement de bits-sync non accordé"
   runuser -u bits-web -- sudo -n -l /usr/sbin/bitsctl media download --arriere-plan killbit >/dev/null || fail "9 : téléchargement non accordé"
   if runuser -u bits-web -- sudo -n -l /usr/sbin/bitsctl media download killbit >/dev/null 2>&1; then fail "9 : téléchargement au premier plan accordé"; fi
+  runuser -u bits-web -- sudo -n -l /usr/sbin/bitsctl update --arriere-plan >/dev/null || fail "9 : mise à jour du serveur non accordée"
+  if runuser -u bits-web -- sudo -n -l /usr/sbin/bitsctl update >/dev/null 2>&1; then fail "9 : mise à jour au premier plan accordée"; fi
   # Lien Windows collé dans l interface : passé par l API, jusqu à bitsctl.
   r=$(curl -s -X POST -H "X-BITS-Requete: 1" -H "Content-Type: application/json" -d "{}" http://127.0.0.1/api/media/windows11/telecharger)
   [[ "$r" == *lien* ]] || fail "9 : téléchargement Windows sans lien accepté par l API ($r)"
@@ -257,6 +259,22 @@ assert p[\"etat\"] == \"Killbit : Effacement\" and p[\"rapport\"][\"progression\
   cmp -s /tmp/maj.iso /srv/bits-data/downloads/maj.iso || fail "11 : nouvelle version non téléchargée"
   [[ "$(version "")" == True ]] || fail "11 : à jour après téléchargement"
   echo "OK 11 : nouvelle version détectée, téléchargée, puis reconnue à jour"
+
+  # 11b. logiciel du serveur : version installée et dernière version du dépôt,
+  # lue dans son index Packages (ici un dépôt servi par nginx).
+  installee=$(dpkg-query -W -f "\${Version}" bits-pxe-server)
+  mkdir -p /var/www/html/pxe/depot
+  printf "Package: bits-pxe-server\nVersion: %s\n\nPackage: bits-web\nVersion: %s\n" "$installee" "$installee" > /var/www/html/pxe/depot/Packages
+  echo "deb [trusted=yes] http://127.0.0.1/pxe/depot/ ./" > /etc/apt/sources.list.d/bits.list
+  logiciel() { curl -fsS "http://127.0.0.1/api/logiciel?forcer=1" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"a_jour\"], d[\"installees\"].get(\"bits-pxe-server\"), d[\"erreur\"])"; }
+  [[ "$(logiciel)" == "True $installee None" ]] || fail "11b : version installée ou à jour ($(logiciel))"
+  sed -i "0,/^Version: .*/s//Version: 9999.0/" /var/www/html/pxe/depot/Packages
+  [[ "$(logiciel)" == "False $installee None" ]] || fail "11b : nouvelle version non vue ($(logiciel))"
+  rm -f /etc/apt/sources.list.d/bits.list
+  [[ "$(logiciel)" == "None $installee"* ]] || fail "11b : dépôt absent non signalé ($(logiciel))"
+  code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1/api/logiciel/mettre-a-jour)
+  [[ "$code" == 403 ]] || fail "11b : mise à jour sans en-tête acceptée (code $code)"
+  echo "OK 11b : version du logiciel du serveur et nouvelle version du dépôt"
   nginx -s stop
 fi
 

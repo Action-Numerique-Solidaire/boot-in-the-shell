@@ -67,6 +67,7 @@ install -m 0644 "$PKG_SRC/bits-dnsmasq.service"  "$STAGE/usr/lib/systemd/system/
 install -m 0644 "$PKG_SRC/bits-sync.service"     "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$PKG_SRC/bits-lan.service"      "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$PKG_SRC/bits-telechargement@.service" "$STAGE/usr/lib/systemd/system/"
+install -m 0644 "$PKG_SRC/bits-mise-a-jour.service" "$STAGE/usr/lib/systemd/system/"
 
 # pxe.env part dans /etc en conffile : dpkg préservera les modifications de
 # l'administrateur lors d'une mise à jour.
