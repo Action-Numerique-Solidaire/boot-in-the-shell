@@ -452,6 +452,8 @@ grep -q '^choose target && goto ${target}$' "$WORK/menu.ipxe" || die "Le menu a 
 # La console d'iPXE n'affiche que l'ASCII : « sécurisé » doit y être « securise ».
 LC_ALL=C grep -q '[^ -~]' <(tr -d '\n' < "$WORK/menu.ipxe") && die "Caractères non ASCII dans le menu : $(LC_ALL=C grep -n '[^ -~]' "$WORK/menu.ipxe" | head -3)"
 grep -q '^item killbit Killbit - effacement securise$' "$WORK/menu.ipxe" || die "Libellé Killbit mal translittéré"
+grep -A1 -- '^item --gap -- -* Diagnostic et effacement -*$' "$WORK/menu.ipxe" | grep -q '^item killbit ' \
+  || die "Killbit hors de la section « Diagnostic et effacement »"
 echo "  HTTP  menu.ipxe : $(wc -l < "$WORK/menu.ipxe") lignes, Killbit présent, aucun choix par défaut, ASCII seul"
 if (( PASSERELLE )); then
   # dnsmasq n'écoute que sur le réseau PXE, que l'hôte n'atteint pas : TFTP

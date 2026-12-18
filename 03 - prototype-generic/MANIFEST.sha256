@@ -9,7 +9,7 @@ af3576898049229176493036b8f151c0e0cdb67781f8a5ea3981cc9fa61c1877  ./scripts/20-p
 77bca56091bd69866f86960bf5ec9312c4f0eb7b9530fb7a26ee5db82eff608d  ./scripts/30-configure-network.sh
 5aca209bd116689c57042a9069a5e26105610dcb27ad9530364ea56fb5fb777d  ./scripts/40-download-media.sh
 e276f24d95cf07de77c8d9a52c8f179aa3cd6e1cb4e66e1c3176b39e56f56572  ./scripts/50-build-ipxe.sh
-070c04c5f5774477905e2649a97d524b82fea9ef798ffaf15e31d9e45c4a5bc6  ./scripts/60-publish-media.sh
+8e251deab072050e763f8686a6fe05295e7ff1239490e4cdb6bfd1926f760aea  ./scripts/60-publish-media.sh
 11d12ed24e382947f95237742e6ca36065d8b5098b01f0b6b4fe59f337200d3c  ./scripts/70-enable-and-validate.sh
 9e72ba64c6869605dbd538be3f82c80031184f0fcde590c90108e644d80c76f9  ./scripts/attendre-reseau.sh
 fa233a2e0d5509c852f6e0393e5f0701e27a438e81eb39a6e9085437dea9357b  ./scripts/bits-passerelle.sh

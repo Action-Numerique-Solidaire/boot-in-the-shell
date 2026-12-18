@@ -582,30 +582,40 @@ sys.stdout.write("".join(c for c in texte if ord(c) < 128))
 dhcp
 :menu
 menu Boot in the Shell - $PXE_IP
-item --gap -- ---------------- Systèmes et outils ----------------
 EOF
   if [[ ${#READY[@]} -eq 0 ]]; then
     echo "item --gap -- (aucune image publiée : les choisir dans http://$PXE_IP/)"
   fi
-  # Famille et Pro forcées : pour les essais seulement. En atelier, l'édition
-  # est celle de la licence du PC (entrée -auto-licence).
-  debug=()
+  # Trois sections, dans l'ordre de l'atelier : diagnostic et effacement
+  # (Killbit), installation (Windows, puis les installations automatiques
+  # Ubiquity comme Zorin), outils complémentaires (systèmes live, Windows
+  # Famille et Pro forcés pour les essais, Clonezilla…). En atelier, l'édition
+  # de Windows est celle de la licence du PC (entrée -auto-licence).
+  diagnostic=() installation=() installation_linux=() outils=()
   for line in "${READY[@]}"; do
     IFS='|' read -r _ id type _ _ _ label <<<"$line"
     if [[ "$type" == windows-iso ]]; then
-      echo "item $id $label (guidée)"
-      echo "item $id-auto-licence $label automatique, édition de la licence du PC - EFFACE LE DISQUE"
-      debug+=("item $id-auto $label automatique Famille - EFFACE LE DISQUE")
-      debug+=("item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE")
+      installation+=("item $id $label (guidée)")
+      installation+=("item $id-auto-licence $label automatique, édition de la licence du PC - EFFACE LE DISQUE")
+      outils+=("item $id-auto $label automatique Famille - EFFACE LE DISQUE")
+      outils+=("item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE")
+    elif [[ "$id" == killbit* ]]; then
+      diagnostic+=("item $id $label")
     else
-      echo "item $id $label"
-      [[ -z "${ubiquity_ids[$id]:-}" ]] || echo "item $id-auto $label - installation automatique - EFFACE LE DISQUE"
+      [[ -z "${ubiquity_ids[$id]:-}" ]] || installation_linux+=("item $id-auto $label - installation automatique - EFFACE LE DISQUE")
+      outils+=("item $id $label")
     fi
   done
-  if [[ ${#debug[@]} -gt 0 ]]; then
-    echo "item --gap -- ---------------- Outils de debug ----------------"
-    printf '%s\n' "${debug[@]}"
-  fi
+  installation+=(${installation_linux[@]+"${installation_linux[@]}"})
+  section() {
+    local titre="$1"; shift
+    [[ $# -gt 0 ]] || return 0
+    echo "item --gap -- ---------------- $titre ----------------"
+    printf '%s\n' "$@"
+  }
+  section "Diagnostic et effacement" ${diagnostic[@]+"${diagnostic[@]}"}
+  section "Installation" ${installation[@]+"${installation[@]}"}
+  section "Outils complémentaires" ${outils[@]+"${outils[@]}"}
   cat <<'EOF'
 item --gap -- ----------------------------------------------------
 item local Démarrer sur le disque local
