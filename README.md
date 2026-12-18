@@ -31,6 +31,7 @@ préparation de la clé USB au premier poste démarré sur le réseau.
 - [Les images proposées](#les-images-proposées)
 - [Ajouter une image au menu](#ajouter-une-image-au-menu)
 - [Windows 11](#windows-11)
+- [Zorin OS](#zorin-os)
 - [Composition du serveur](#composition-du-serveur)
 - [Installer](#installer)
 - [Sécurité](#sécurité)
@@ -91,6 +92,7 @@ Boot in the Shell - 192.168.42.1
 Killbit - effacement sécurisé
 Windows 11 - installation (guidée)
 Windows 11 - installation automatique, édition de la licence du PC - EFFACE LE DISQUE
+---------------- Outils de debug ----------------
 Windows 11 - installation automatique Famille - EFFACE LE DISQUE
 Windows 11 - installation automatique Pro - EFFACE LE DISQUE
 ----------------------------------------------------
@@ -112,7 +114,7 @@ choix par défaut.
 | Ubuntu 26.04.1 LTS | système live et installation | Casper, racine en NFS | `SHA256SUMS` d'Ubuntu |
 | Ubuntu Server 26.04.1 LTS | installation | Casper, racine en NFS | `SHA256SUMS` d'Ubuntu |
 | Lubuntu 26.04.1 LTS | système live et installation, pour les PC modestes | Casper, racine en NFS | `SHA256SUMS` d'Ubuntu |
-| Zorin OS 18.1 Core | système live et installation | Casper, racine en NFS | empreinte inscrite au catalogue |
+| Zorin OS 18.1 Core | système live, installation guidée ou automatique | Casper, racine en NFS | empreinte inscrite au catalogue |
 | Clonezilla Live 3.3.3-37 | clonage et restauration ; les images de disque sont rangées sur le serveur | Debian live, squashfs en HTTP | empreinte inscrite au catalogue |
 | Windows 11 | installation guidée ou automatique | WinPE par wimboot, sources en Samba | empreinte publiée par Microsoft |
 
@@ -154,7 +156,7 @@ navigateur, sur la page de Microsoft, et collé dans la carte Windows de
 l'interface web, qui affiche les étapes. Il est valable 24 heures. Le serveur
 vérifie l'ISO avec l'empreinte publiée sur la même page.
 
-Le menu propose deux entrées :
+Le menu propose deux entrées, et deux autres dans « Outils de debug », pour les essais :
 
 | Entrée | Déroulement |
 |---|---|
@@ -226,6 +228,35 @@ Pour ajouter un logiciel, déposer son paquet `.msi` dans
 retirer Firefox ou OnlyOffice, donner la liste voulue dans
 `/etc/bits-pxe-server/pxe.env`, par exemple `PXE_WINDOWS_LOGICIELS="firefox"`,
 ou `PXE_WINDOWS_LOGICIELS=""` pour aucun.
+
+---
+
+## Zorin OS
+
+Une fois Zorin OS publié, le menu propose deux entrées : le système live, qui
+permet aussi une installation guidée, et **installation automatique - EFFACE LE
+DISQUE**. L'entrée automatique apparaît pour toute image dont l'installateur
+est Ubiquity.
+
+L'installation automatique ne pose aucune question et redémarre sur le
+système installé :
+
+- efface le premier disque interne, ni amovible ni USB, et l'installe entier ;
+- français, clavier AZERTY, fuseau horaire de Paris, pilotes tiers ;
+- compte « utilisateur », administrateur, sans mot de passe, connexion
+  automatique ;
+- nom du PC `ANS-<numéro de série>`, même règle que pour Windows ;
+- OnlyOffice installé (Firefox est déjà dans Zorin) ;
+- mises à jour de sécurité automatiques, réglage d'origine de Zorin.
+
+Le fichier de réponses est
+[`ubiquity-preseed.sh`](03%20-%20prototype-generic/scripts/ubiquity-preseed.sh),
+la fin de l'installation
+[`ubiquity-fin.sh`](03%20-%20prototype-generic/scripts/ubiquity-fin.sh). Son
+journal est dans `/var/log/bits-installation.log` du système installé.
+Les paquets `.deb` sont rangés dans `/srv/bits-data/linux-logiciels/`, avec la
+même vérification hebdomadaire que pour Windows ; la liste se règle par
+`PXE_LINUX_LOGICIELS`.
 
 ---
 

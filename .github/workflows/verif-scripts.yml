@@ -47,6 +47,7 @@ jobs:
                    "tests/run-all.sh" \
                    "tests/empreinte-microsoft.sh" \
                    "tests/windows-autounattend.sh" \
+                   "tests/ubiquity-preseed.sh" \
                    "05 - bootstrap-iso/build-bootstrap-iso.sh" \
                    "05 - bootstrap-iso/preseed/late.sh" \
                    "05 - bootstrap-iso/preseed/choisir-disque.sh" \
@@ -80,6 +81,9 @@ jobs:
 
       - name: Installation automatique de Windows (fichier de réponses)
         run: tests/windows-autounattend.sh
+
+      - name: Installation automatique de Zorin OS (preseed Ubiquity, nom du PC)
+        run: tests/ubiquity-preseed.sh
 
       - name: Cohérence du contrat assistant / install.sh
         run: |

@@ -254,54 +254,70 @@ initrd_pilotes() {
   done
 }
 
-# Logiciels des installations automatiques : paquets MSI rangés dans
-# $logiciels_dir, servis en HTTP, téléchargés et installés par Windows au
-# passage specialize (windows-autounattend.sh), d'après liste.txt.
+# Logiciels des installations automatiques, servis en HTTP d'après liste.txt :
+#   - Windows : paquets MSI de $logiciels_dir, installés au passage
+#     specialize (windows-autounattend.sh) ;
+#   - Ubiquity (Zorin) : paquets .deb de $logiciels_linux_dir, installés par
+#     ubiquity-fin.sh.
 # Firefox et OnlyOffice : dernière version des éditeurs, retéléchargée
 # quand le fichier a plus de 7 jours (rien n'est transféré s'il n'a pas
-# changé). Un autre .msi déposé à la main dans $logiciels_dir est installé
+# changé). Un autre paquet déposé à la main dans le dossier est installé
 # aussi. Sans accès aux éditeurs, la publication continue avec les paquets
 # déjà là.
 PXE_WINDOWS_LOGICIELS="${PXE_WINDOWS_LOGICIELS-firefox onlyoffice}"
+PXE_LINUX_LOGICIELS="${PXE_LINUX_LOGICIELS-onlyoffice}"
+# shellcheck disable=SC2034  # lu par preparer_logiciels (local -n)
 declare -A LOGICIEL_URL=(
   [firefox]='https://download.mozilla.org/?product=firefox-msi-latest-ssl&os=win64&lang=fr'
   [onlyoffice]='https://download.onlyoffice.com/install/desktop/editors/windows/distrib/onlyoffice/DesktopEditors_x64.msi'
 )
+# Firefox est déjà dans Zorin.
+# shellcheck disable=SC2034  # lu par preparer_logiciels (local -n)
+declare -A LOGICIEL_DEB_URL=(
+  [onlyoffice]='https://download.onlyoffice.com/install/desktop/editors/linux/onlyoffice-desktopeditors_amd64.deb'
+)
 logiciels_dir="$PXE_DATA_MOUNT/windows-logiciels"
-logiciels_prets=no
-# En-tête des fichiers composés OLE, celui de tout .msi.
+logiciels_linux_dir="$PXE_DATA_MOUNT/linux-logiciels"
+declare -A logiciels_prets=()
+# En-tête des fichiers composés OLE, celui de tout .msi ; archive ar d'un .deb.
 est_msi() { [[ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" == d0cf11e0a1b11ae1 ]]; }
+est_deb() { [[ "$(head -c 8 "$1" 2>/dev/null)" == '!<arch>' ]]; }
+# preparer_logiciels <msi|deb> : dossier à jour et sa liste.txt.
 preparer_logiciels() {
-  [[ "$logiciels_prets" == yes ]] && return 0
-  logiciels_prets=yes
-  local l f depuis
-  install -d -m 0755 "$logiciels_dir"
-  for l in "${!LOGICIEL_URL[@]}"; do
-    f="$logiciels_dir/$l.msi"
-    if [[ " $PXE_WINDOWS_LOGICIELS " != *" $l "* ]]; then
+  local ext="$1" dir choix tableau l f depuis
+  [[ -n "${logiciels_prets[$ext]:-}" ]] && return 0
+  logiciels_prets[$ext]=1
+  if [[ "$ext" == msi ]]; then tableau=LOGICIEL_URL; dir="$logiciels_dir"; choix="$PXE_WINDOWS_LOGICIELS"
+  else tableau=LOGICIEL_DEB_URL; dir="$logiciels_linux_dir"; choix="$PXE_LINUX_LOGICIELS"; fi
+  local -n urls="$tableau"
+  install -d -m 0755 "$dir"
+  for l in "${!urls[@]}"; do
+    f="$dir/$l.$ext"
+    if [[ " $choix " != *" $l "* ]]; then
       rm -f "$f"
       continue
     fi
     [[ -n "$(find "$f" -mtime -7 2>/dev/null)" ]] && continue
     rm -f "$f.tmp"
     depuis=(); [[ -f "$f" ]] && depuis=(-z "$f")
-    if ! curl -fsSL --connect-timeout 15 "${depuis[@]}" -o "$f.tmp" "${LOGICIEL_URL[$l]}"; then
-      echo "ATTENTION : $l non téléchargé (${LOGICIEL_URL[$l]})." >&2
+    if ! curl -fsSL --connect-timeout 15 "${depuis[@]}" -o "$f.tmp" "${urls[$l]}"; then
+      echo "ATTENTION : $l non téléchargé (${urls[$l]})." >&2
     elif [[ ! -s "$f.tmp" && -f "$f" ]]; then
       touch "$f"   # inchangé chez l'éditeur (304)
-    elif est_msi "$f.tmp"; then
+    elif "est_$ext" "$f.tmp"; then
       mv -f "$f.tmp" "$f"
     else
-      echo "ATTENTION : $l : le fichier reçu n'est pas un paquet MSI." >&2
+      echo "ATTENTION : $l : le fichier reçu n'est pas un paquet .$ext." >&2
     fi
     rm -f "$f.tmp"
   done
-  for l in $PXE_WINDOWS_LOGICIELS; do
-    [[ -n "${LOGICIEL_URL[$l]:-}" ]] || echo "ATTENTION : PXE_WINDOWS_LOGICIELS : « $l » inconnu (firefox, onlyoffice)." >&2
+  for l in $choix; do
+    [[ -n "${urls[$l]:-}" ]] || echo "ATTENTION : « $l » inconnu pour .$ext (${!urls[*]})." >&2
   done
-  (cd "$logiciels_dir" && find . -maxdepth 1 -type f -name '*.msi' -printf '%f\n' | sort) > "$logiciels_dir/liste.txt"
+  (cd "$dir" && find . -maxdepth 1 -type f -name "*.$ext" -printf '%f\n' | sort) > "$dir/liste.txt"
 }
 
+declare -A ubiquity_ids=()
 for line in "${READY[@]}"; do
   IFS='|' read -r _ id type filename _ _ label <<<"$line"
   src="$download_dir/$filename"
@@ -322,6 +338,16 @@ for line in "${READY[@]}"; do
         install -m 0644 "$vmlinuz" "$http_dir/vmlinuz"
         install -m 0644 "$initrd" "$http_dir/initrd"
         printf '%s' "$sha" > "$http_dir/.source-sha256"
+      fi
+      # Installateur Ubiquity (Zorin OS 18) : entrée d'installation
+      # automatique en plus du système live (ubiquity-preseed.sh).
+      if grep -qE '^ubiquity[[:space:]]' "$PXE_NFS_MOUNT_ROOT/$id/casper/filesystem.manifest" 2>/dev/null; then
+        ubiquity_ids[$id]=1
+        preparer_logiciels deb
+        ln -sfn "$logiciels_linux_dir" "$http_dir/logiciels"
+        "$(dirname "$0")/ubiquity-preseed.sh" "http://$PXE_IP/pxe/$id" "$WINDOWS_PREFIXE_NOM" > "$http_dir/preseed-auto.cfg.tmp"
+        mv -f "$http_dir/preseed-auto.cfg.tmp" "$http_dir/preseed-auto.cfg"
+        install -m 0644 "$(dirname "$0")/ubiquity-fin.sh" "$http_dir/ubiquity-fin.sh"
       fi
       ;;
     debian-live-iso)
@@ -381,7 +407,7 @@ EOF
       # autounattend-pro-<plateforme>.xml).
       preparer_pilotes
       ln -sfn "$pilotes_dir" "$http_dir/pilotes"
-      preparer_logiciels
+      preparer_logiciels msi
       ln -sfn "$logiciels_dir" "$http_dir/logiciels"
       windows_bat "" > "$http_dir/install.bat"
       windows_bat auto > "$http_dir/install-auto.bat"
@@ -561,17 +587,25 @@ EOF
   if [[ ${#READY[@]} -eq 0 ]]; then
     echo "item --gap -- (aucune image publiée : les choisir dans http://$PXE_IP/)"
   fi
+  # Famille et Pro forcées : pour les essais seulement. En atelier, l'édition
+  # est celle de la licence du PC (entrée -auto-licence).
+  debug=()
   for line in "${READY[@]}"; do
     IFS='|' read -r _ id type _ _ _ label <<<"$line"
     if [[ "$type" == windows-iso ]]; then
       echo "item $id $label (guidée)"
       echo "item $id-auto-licence $label automatique, édition de la licence du PC - EFFACE LE DISQUE"
-      echo "item $id-auto $label automatique Famille - EFFACE LE DISQUE"
-      echo "item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE"
+      debug+=("item $id-auto $label automatique Famille - EFFACE LE DISQUE")
+      debug+=("item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE")
     else
       echo "item $id $label"
+      [[ -z "${ubiquity_ids[$id]:-}" ]] || echo "item $id-auto $label - installation automatique - EFFACE LE DISQUE"
     fi
   done
+  if [[ ${#debug[@]} -gt 0 ]]; then
+    echo "item --gap -- ---------------- Outils de debug ----------------"
+    printf '%s\n' "${debug[@]}"
+  fi
   cat <<'EOF'
 item --gap -- ----------------------------------------------------
 item local Démarrer sur le disque local
@@ -587,6 +621,15 @@ EOF
         cat <<EOF
 :$id
 kernel http://$PXE_IP/pxe/$id/vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=$PXE_IP:$PXE_NFS_MOUNT_ROOT/$id ip=dhcp ---
+initrd http://$PXE_IP/pxe/$id/initrd
+boot || goto failed
+EOF
+        # automatic-ubiquity : Ubiquity se lance seul avec le preseed que
+        # casper télécharge (url=) ; noprompt : pas de « retirez le support »
+        # avant le redémarrage.
+        [[ -z "${ubiquity_ids[$id]:-}" ]] || cat <<EOF
+:$id-auto
+kernel http://$PXE_IP/pxe/$id/vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=$PXE_IP:$PXE_NFS_MOUNT_ROOT/$id ip=dhcp automatic-ubiquity noprompt url=http://$PXE_IP/pxe/$id/preseed-auto.cfg locale=fr_FR.UTF-8 keyboard-configuration/layoutcode=fr ---
 initrd http://$PXE_IP/pxe/$id/initrd
 boot || goto failed
 EOF
