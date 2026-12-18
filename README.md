@@ -308,7 +308,7 @@ concerne que l'installation par la clé.
 ### Une machine Debian ou Ubuntu existante
 
 ```bash
-echo "deb [trusted=yes] https://github.com/Action-Numerique-Solidaire/boot-in-the-shell/releases/download/apt-test/ ./" \
+echo "deb [trusted=yes] https://github.com/Action-Numerique-Solidaire/boot-in-the-shell/releases/download/apt/ ./" \
   | sudo tee /etc/apt/sources.list.d/bits.list
 sudo apt update && sudo apt install bits-pxe-server bits-web
 ```
@@ -325,9 +325,8 @@ de la machine. Le mode passerelle se règle dans
 `/etc/bits-pxe-server/pxe.env` : voir le
 [PLAYBOOK](03%20-%20prototype-generic/PLAYBOOK.md#mode-passerelle--réseau-pxe-dédié).
 
-> **Phase alpha.** Le canal stable (`download/apt/`) n'existera qu'avec le
-> premier tag `v*`. D'ici là, les paquets viennent du canal d'essai,
-> `download/apt-test/`.
+> Canal stable : `download/apt/`, une version à chaque tag `v*` de `main`.
+> Canal d'essai : `download/apt-test/`, une version à chaque tag `test-*`.
 
 ---
 

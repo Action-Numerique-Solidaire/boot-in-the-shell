@@ -22,9 +22,10 @@ box ─câble─ routeur Wi-Fi ))) Wi-Fi ((( serveur BITS ─câble─ switch �
 **Proxy (installation par câble)** : le serveur rejoint le réseau existant,
 dont la box distribue les adresses ; il n'ajoute que le démarrage PXE.
 
-> **Phase alpha.** Les clés produites aujourd'hui installent les paquets du
-> canal d'essai (`apt-test`). Le canal stable n'existera qu'avec la première
-> version `v*`.
+> **Canal.** Une clé prise dans une release `v*` (la dernière version, marquée
+> « Latest ») installe le canal stable (`apt`) : le serveur reçoit ensuite
+> chaque nouvelle version `v*` tout seul, chaque nuit. Les releases
+> `test-*` (« Pre-release ») installent le canal d'essai (`apt-test`).
 
 ---
 
@@ -32,8 +33,9 @@ dont la box distribue les adresses ; il n'ajoute que le démarrage PXE.
 
 ### 1.1 Récupérer l'image
 
-Sur la page des releases du projet, prendre la plus récente qui contient
-`bits-amorcage.iso` (~170 Mo), avec son fichier `SHA256SUMS` :
+Sur la page des releases du projet, prendre la dernière version, marquée
+« Latest », qui contient `bits-amorcage.iso` (~170 Mo), avec son fichier
+`SHA256SUMS` :
 
 <https://github.com/Action-Numerique-Solidaire/boot-in-the-shell/releases>
 

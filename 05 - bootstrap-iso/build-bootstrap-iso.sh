@@ -12,7 +12,7 @@
 #
 # Usage : ./build-bootstrap-iso.sh <sortie.iso> [options]
 #
-#   --canal test|stable   dépôt BITS à utiliser (défaut : test, phase alpha)
+#   --canal test|stable   dépôt BITS à utiliser (défaut : stable)
 #   --depot <url>         URL de base d'un autre dépôt apt plat
 #   --test                variante pour les tests automatiques : l'entrée
 #                         d'installation part seule après 1 s. Rien d'autre
@@ -34,7 +34,7 @@ CACHE="${BITS_ISO_CACHE:-$HOME/.cache/bits-iso}"
 die() { echo "ERREUR : $*" >&2; exit 1; }
 log() { printf '\n[iso %s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
-SORTIE="" CANAL=test DEPOT="" TEST=0 SERIE=0
+SORTIE="" CANAL=stable DEPOT="" TEST=0 SERIE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --canal) CANAL="${2:?}"; shift 2 ;;

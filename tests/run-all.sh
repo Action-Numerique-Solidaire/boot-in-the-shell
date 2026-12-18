@@ -164,7 +164,7 @@ elif [[ -n "$labo_ok" ]]; then
 else
   # L'installation tire les paquets du dépôt GitHub du canal test : elle
   # éprouve ce qui est PUBLIÉ, pas les paquets construits ci-dessus.
-  "$REPO/05 - bootstrap-iso/build-bootstrap-iso.sh" "$TRAVAIL/amorcage-test.iso" --test >/dev/null
+  "$REPO/05 - bootstrap-iso/build-bootstrap-iso.sh" "$TRAVAIL/amorcage-test.iso" --test --canal test >/dev/null
   run "5. ISO d'amorçage : installation complète (UEFI et BIOS)" \
     "$SCRIPT_DIR/e2e-iso.sh" "$TRAVAIL/amorcage-test.iso" uefi bios
 fi

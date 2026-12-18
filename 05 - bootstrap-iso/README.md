@@ -86,8 +86,8 @@ minutes).
 ## Construire
 
 ```bash
-./build-bootstrap-iso.sh /chemin/bits-amorcage.iso                  # canal test (alpha)
-./build-bootstrap-iso.sh /chemin/bits-amorcage.iso --canal stable   # canal stable
+./build-bootstrap-iso.sh /chemin/bits-amorcage.iso                  # canal stable
+./build-bootstrap-iso.sh /chemin/bits-amorcage.iso --canal test     # canal d'essai
 ```
 
 Prérequis : `curl xorriso cpio gzip`. Le `mini.iso` est vérifié contre le
