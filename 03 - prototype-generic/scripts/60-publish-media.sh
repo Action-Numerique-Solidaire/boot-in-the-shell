@@ -587,16 +587,16 @@ EOF
     echo "item --gap -- (aucune image publiée : les choisir dans http://$PXE_IP/)"
   fi
   # Trois sections, dans l'ordre de l'atelier : diagnostic et effacement
-  # (Killbit), installation (Windows, puis les installations automatiques
-  # Ubiquity comme Zorin), outils complémentaires (systèmes live, Windows
-  # Famille et Pro forcés pour les essais, Clonezilla…). En atelier, l'édition
+  # (Killbit), installation (Windows automatique, puis les installations
+  # automatiques Ubiquity comme Zorin), outils complémentaires (systèmes live,
+  # Windows guidé, Windows Famille et Pro forcés pour les essais, Clonezilla…). En atelier, l'édition
   # de Windows est celle de la licence du PC (entrée -auto-licence).
   diagnostic=() installation=() installation_linux=() outils=()
   for line in "${READY[@]}"; do
     IFS='|' read -r _ id type _ _ _ label <<<"$line"
     if [[ "$type" == windows-iso ]]; then
-      installation+=("item $id $label (guidée)")
       installation+=("item $id-auto-licence $label automatique, édition de la licence du PC - EFFACE LE DISQUE")
+      outils+=("item $id $label (guidée)")
       outils+=("item $id-auto $label automatique Famille - EFFACE LE DISQUE")
       outils+=("item $id-auto-pro $label automatique Pro - EFFACE LE DISQUE")
     elif [[ "$id" == killbit* ]]; then

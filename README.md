@@ -91,11 +91,11 @@ Boot in the Shell - 192.168.42.1
 ---------------- Diagnostic et effacement ----------------
 Killbit - effacement sécurisé
 ---------------- Installation ----------------
-Windows 11 - installation (guidée)
 Windows 11 - installation automatique, édition de la licence du PC - EFFACE LE DISQUE
 Zorin OS 18.1 Core - installation automatique - EFFACE LE DISQUE
 ---------------- Outils complémentaires ----------------
 Zorin OS 18.1 Core
+Windows 11 - installation (guidée)
 Windows 11 - installation automatique Famille - EFFACE LE DISQUE
 Windows 11 - installation automatique Pro - EFFACE LE DISQUE
 ----------------------------------------------------
@@ -107,7 +107,7 @@ Redémarrer
 Il ne contient que les images publiées depuis l'interface web, et n'a pas de
 choix par défaut. Les sections vides ne sont pas affichées. « Outils
 complémentaires » reçoit les systèmes live (Zorin, Ubuntu…), Clonezilla et les
-installations Windows d'une édition forcée.
+installations Windows guidée et d'une édition forcée.
 
 ---
 
@@ -161,7 +161,7 @@ navigateur, sur la page de Microsoft, et collé dans la carte Windows de
 l'interface web, qui affiche les étapes. Il est valable 24 heures. Le serveur
 vérifie l'ISO avec l'empreinte publiée sur la même page.
 
-Le menu propose deux entrées dans « Installation », et deux autres dans « Outils complémentaires », pour les essais :
+Le menu propose l'installation automatique avec la licence du PC dans « Installation », et trois autres entrées dans « Outils complémentaires » :
 
 | Entrée | Déroulement |
 |---|---|
